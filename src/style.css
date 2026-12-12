@@ -1,0 +1,105 @@
+:root {
+  --ink: #111;
+  --muted: #777;
+  --line: #e6e6e6;
+  --gap: 4px;
+  --header: 44px;
+  --footer: 28px;
+  --margin: 16px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: #fff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #fff; }
+[hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; border: 1px solid var(--ink); background: #fff; color: var(--ink); padding: .55em 1.1em; border-radius: 2px; }
+button:disabled { opacity: .35; cursor: default; }
+button.link { border: none; padding: .3em .5em; text-decoration: underline; text-underline-offset: 3px; background: none; }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+
+/* ---------- start ---------- */
+.center { min-height: 100dvh; display: grid; place-items: center; padding: 2rem; }
+.start { width: min(420px, 100%); display: grid; gap: .8rem; }
+.start h1 { font-weight: 600; font-size: 2rem; margin: 0 0 1rem; letter-spacing: -.01em; }
+.start input:not([type]) , .start input[autocomplete] { font: inherit; padding: .6em .7em; border: 1px solid var(--ink); border-radius: 2px; }
+.consent { display: flex; gap: .6rem; align-items: flex-start; font-size: .85rem; color: #444; line-height: 1.4; }
+.consent input { margin-top: .2rem; }
+
+/* ---------- grid screen ---------- */
+#screen-grid { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+#screen-grid > header, #screen-grid > footer { flex: none; }
+#screen-grid > main { flex: 1; min-height: 0; }
+.bar { height: var(--header); display: flex; align-items: center; justify-content: space-between; padding: 0 var(--margin); border-bottom: 1px solid var(--line); }
+.bar .title { font-weight: 600; letter-spacing: -.01em; }
+.foot { height: var(--footer); font-size: .72rem; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+
+.grid {
+  --tile: min(
+    calc((100vw - 2 * var(--margin) - (var(--cols) - 1) * var(--gap)) / var(--cols)),
+    calc((100dvh - var(--header) - var(--footer) - 2 * var(--margin) - (var(--rows) - 1) * var(--gap)) / var(--rows))
+  );
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--tile));
+  grid-auto-rows: var(--tile);
+  gap: var(--gap);
+  place-content: center;
+  padding: var(--margin);
+  user-select: none;
+}
+.tile { position: relative; overflow: hidden; background: #fff; opacity: 0; will-change: opacity, transform, filter; transform-origin: 50% 50%; }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.tile img:not([src]) { visibility: hidden; }
+
+/* ---------- overlay (stats) ---------- */
+.overlay { position: fixed; inset: 0; background: rgba(255,255,255,.92); display: grid; place-items: center; z-index: 10; }
+.panel { width: min(560px, 92vw); background: #fff; border: 1px solid var(--ink); padding: 1.5rem 1.75rem; position: relative; }
+.close { position: absolute; top: .6rem; right: .6rem; }
+
+/* ---------- results ---------- */
+.page { min-height: 100dvh; }
+.end-layout { display: grid; grid-template-columns: 1fr 260px; gap: 3rem; padding: 2rem var(--margin) 4rem; max-width: 1200px; margin: 0 auto; }
+.end-side { display: grid; gap: .8rem; align-content: start; position: sticky; top: 2rem; }
+.qr { text-align: center; font-size: .85rem; }
+.qr canvas { display: block; margin: 0 auto .5rem; }
+.results h2 { font-weight: 600; margin: 0 0 .2rem; }
+.results h3 { font-weight: 600; margin: 2.2rem 0 .2rem; font-size: 1.05rem; }
+.collection { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); margin-top: 1rem; max-width: 720px; }
+.collection figure { margin: 0; }
+.collection img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.collection figcaption { font-size: .75rem; color: #444; padding: .3rem 0 .6rem; line-height: 1.3; }
+.collection figcaption span { color: var(--muted); }
+.numbers { display: flex; flex-wrap: wrap; gap: 1.5rem 2.5rem; margin: 1.5rem 0; }
+.numbers div { display: grid; }
+.numbers b { font-size: 1.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.numbers span { font-size: .8rem; color: var(--muted); }
+
+.bars { display: grid; gap: 6px; margin: .8rem 0; max-width: 620px; }
+.bar-row { display: grid; grid-template-columns: 110px 1fr 48px; align-items: center; gap: .8rem; font-size: .85rem; }
+.bar-track { position: relative; height: 14px; background: #f3f3f3; border-radius: 0 4px 4px 0; }
+.bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); border-radius: 0 4px 4px 0; min-width: 2px; }
+.tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #c0392b; transform: translateX(-1px); }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; color: #444; }
+.legend { font-size: .78rem; color: var(--muted); display: flex; align-items: center; gap: .35rem; }
+.key-bar { display: inline-block; width: 14px; height: 10px; background: var(--ink); border-radius: 0 3px 3px 0; }
+.key-tick { display: inline-block; width: 2px; height: 14px; background: #c0392b; }
+
+@media (max-width: 800px) {
+  .end-layout { grid-template-columns: 1fr; gap: 1.5rem; padding: 1.25rem 1rem 3rem; }
+  .end-side { position: static; order: -1; }
+  .bar-row { grid-template-columns: 90px 1fr 42px; }
+}
+
+/* ---------- admin & collective ---------- */
+.wrap { max-width: 980px; margin: 0 auto; padding: 2rem var(--margin) 4rem; }
+.form { display: grid; gap: .9rem; max-width: 640px; }
+.form label { display: grid; gap: .25rem; font-size: .85rem; }
+.form input, .form select { font: inherit; padding: .45em .6em; border: 1px solid #bbb; border-radius: 2px; }
+.form .row { display: flex; gap: .6rem; flex-wrap: wrap; }
+.weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
+.msg { min-height: 1.2em; font-size: .9rem; }
+.thumbs { display: grid; grid-template-columns: repeat(9, 1fr); gap: var(--gap); }
+.thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.thumbs figcaption { font-size: .7rem; color: var(--muted); }
+.thumbs figure { margin: 0; }

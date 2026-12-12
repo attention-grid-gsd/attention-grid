@@ -1,0 +1,169 @@
+import './style.css';
+import QRCode from 'qrcode';
+import { supabase, isLocalMode } from './supabase.js';
+import { loadSettings, isTestRun } from './config.js';
+import { loadManifest, tileUrl, byId } from './images.js';
+import { createClock } from './clock.js';
+import { createGrid } from './grid.js';
+import { createRandomSampler } from './sampler.js';
+import { createMouseSource } from './attention/mouse.js';
+import { createLogger } from './logger.js';
+import { computeResults, renderResults, collectiveSurvival, posterPng, SUB_ORDER, SUB_LABELS } from './results.js';
+
+const $ = (s) => document.querySelector(s);
+const show = (id) => document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.id !== id; });
+const uuid = () => crypto.randomUUID();
+const isTest = isTestRun();
+
+function participantKey() {
+  try {
+    let k = localStorage.getItem('ag_participant');
+    if (!k) { k = uuid(); localStorage.setItem('ag_participant', k); }
+    return k;
+  } catch { return null; }
+}
+
+function tooSmall() {
+  const coarse = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+  return coarse || innerWidth < 900 || innerHeight < 500;
+}
+
+let settings, images, imagesById;
+
+async function init() {
+  [settings, images] = await Promise.all([loadSettings(supabase), loadManifest()]);
+  imagesById = byId(images);
+  document.title = settings.title;
+  document.querySelectorAll('[data-title]').forEach((el) => { el.textContent = settings.title; });
+  if (isLocalMode) $('#mode-note').textContent = 'Local mode — nothing is saved (Supabase not configured).';
+  if (isTest) $('#mode-note').textContent += ' Test run.';
+
+  if (tooSmall()) { show('screen-mobile'); return; }
+  show('screen-start');
+
+  const name = $('#name'), consent = $('#consent'), go = $('#start');
+  const check = () => { go.disabled = !(name.value.trim() && consent.checked); };
+  name.addEventListener('input', check);
+  consent.addEventListener('change', check);
+  $('#start-form').addEventListener('submit', (e) => { e.preventDefault(); if (!go.disabled) startSession(name.value.trim()); });
+  // preload the first images
+  images.slice(0, 40).forEach((i) => { new Image().src = tileUrl(i); });
+}
+
+async function startSession(displayName) {
+  const sessionId = uuid();
+  const clock = createClock();
+  const logger = createLogger(supabase, sessionId, settings.inputMode);
+  const attention = createMouseSource();
+  const sampler = createRandomSampler(images, settings);
+
+  show('screen-grid');
+  const gridEl = $('#grid');
+  const grid = createGrid({
+    el: gridEl, settings, sampler, attention, clock, tileUrl,
+    onExposureDone: (e) => logger.exposure(e),
+    onEvent: (e) => logger.event(e),
+  });
+
+  const tilePx = gridEl.firstElementChild?.getBoundingClientRect().width || null;
+  logger.startSession({
+    participant_key: participantKey(),
+    display_name: displayName,
+    is_test: isTest,
+    config: settings,
+    viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, tile_px: Math.round(tilePx || 0) },
+    user_agent: navigator.userAgent,
+  });
+
+  clock.start();
+  grid.start();
+
+  // ----- header controls -----
+  const endBtn = $('#end'), statsBtn = $('#stats-btn'), overlay = $('#stats');
+  endBtn.disabled = true;
+  let ended = false;
+
+  const finish = async (reason) => {
+    if (ended) return;
+    ended = true;
+    clearInterval(tick);
+    overlay.hidden = true;
+    const durationMs = clock.now();
+    grid.stop();
+    show('screen-end');
+    $('#end-status').textContent = 'Saving…';
+    await logger.endSession(reason, durationMs);
+    $('#end-status').textContent = '';
+    showEnd({ sessionId, displayName, grid, durationMs });
+  };
+
+  const tick = setInterval(() => {
+    const s = clock.now() / 1000;
+    endBtn.disabled = s < settings.endEnabledAfterS;
+    endBtn.title = endBtn.disabled ? `Available after ${settings.endEnabledAfterS} s` : '';
+    if (s >= settings.autoEndS) finish('auto');
+  }, 250);
+
+  endBtn.onclick = () => finish('user');
+  statsBtn.onclick = () => {
+    if (overlay.hidden) { grid.pause(); renderLive(grid, clock); overlay.hidden = false; }
+    else { overlay.hidden = true; grid.resume(); }
+  };
+  $('#stats-close').onclick = () => { overlay.hidden = true; grid.resume(); };
+
+  addEventListener('pagehide', () => { if (!ended) logger.endSession('abandoned', clock.now()); });
+}
+
+function renderLive(grid, clock) {
+  const ex = grid.liveExposures();
+  const s = Math.floor(clock.now() / 1000);
+  const bySub = {};
+  for (const e of ex) {
+    const b = (bySub[e.subcategory] ||= { shown: 0, dwell: 0 });
+    b.shown++; b.dwell += e.total_dwell_ms;
+  }
+  const total = Object.values(bySub).reduce((a, b) => a + b.dwell, 0) || 1;
+  $('#stats-body').innerHTML = `
+    <div class="numbers">
+      <div><b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b><span>time</span></div>
+      <div><b>${grid.stats.seen}</b><span>images seen</span></div>
+      <div><b>${grid.stats.lost}</b><span>images lost</span></div>
+    </div>
+    <h3>Your attention so far</h3>
+    <div class="bars">${SUB_ORDER.filter((k) => bySub[k]).map((k) => {
+      const v = bySub[k].dwell / total;
+      return `<div class="bar-row"><span class="bar-label">${SUB_LABELS[k]}</span><span class="bar-track"><span class="bar-fill" style="width:${v * 100}%"></span></span><span class="bar-value">${Math.round(v * 100)}%</span></div>`;
+    }).join('')}</div>
+    <p class="muted">The grid is paused while this is open.</p>`;
+}
+
+async function showEnd({ sessionId, displayName, grid, durationMs }) {
+  const r = computeResults({ exposures: grid.exposures, events: grid.events, cols: settings.cols, durationMs, dwellThresholdMs: settings.dwellThresholdMs });
+  let collective = null;
+  if (supabase) {
+    const { data } = await supabase.rpc('collective_stats', { p_include_test: isTest });
+    if (data?.sessions) collective = collectiveSurvival(data);
+  }
+  renderResults($('#results'), r, { imagesById, tileUrl, collective, name: displayName });
+
+  const qrBox = $('#qr');
+  if (supabase) {
+    const url = `${location.origin}/r/${sessionId}`;
+    qrBox.innerHTML = '<canvas></canvas><p>Scan to take your results with you</p>';
+    QRCode.toCanvas(qrBox.querySelector('canvas'), url, { width: 200, margin: 1 });
+    const a = document.createElement('a'); a.href = url; a.textContent = 'open link'; a.target = '_blank';
+    qrBox.querySelector('p').append(' · ', a);
+  } else {
+    qrBox.innerHTML = '<p class="muted">QR code appears once the database is connected.</p>';
+  }
+  $('#save-png').onclick = async () => {
+    const blob = await posterPng(r, { imagesById, tileUrl, name: displayName, title: settings.title });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'my-attention.png'; a.click();
+  };
+  $('#again').onclick = () => location.reload();
+}
+
+init().catch((e) => {
+  console.error(e);
+  document.body.innerHTML = `<p style="padding:2rem">Could not start: ${String(e.message || e)}</p>`;
+});

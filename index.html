@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Art Is All You Need</title>
+</head>
+<body>
+  <!-- 1. Start -->
+  <section id="screen-start" class="screen center" hidden>
+    <form id="start-form" class="start">
+      <h1 data-title>Art Is All You Need</h1>
+      <label for="name">Your name</label>
+      <input id="name" autocomplete="given-name" maxlength="40" placeholder="First name or nickname" autofocus />
+      <label class="consent"><input type="checkbox" id="consent" />
+        Your name and where your attention goes on this page are recorded for a Harvard class project. Images may include nudity, violence or advertising.</label>
+      <button id="start" type="submit" disabled>Start experience</button>
+      <p id="mode-note" class="muted small"></p>
+    </form>
+  </section>
+
+  <!-- 2. Grid -->
+  <section id="screen-grid" class="screen" hidden>
+    <header class="bar">
+      <span class="title" data-title>Art Is All You Need</span>
+      <span class="controls">
+        <button id="stats-btn" class="link" type="button">stats</button>
+        <button id="end" class="link" type="button" disabled>end</button>
+      </span>
+    </header>
+    <main id="grid" class="grid"></main>
+    <footer class="foot">A class project on attention · Harvard · Images © their owners, shown for non-commercial research.</footer>
+    <div id="stats" class="overlay" hidden>
+      <div class="panel">
+        <button id="stats-close" class="link close" type="button">close ✕</button>
+        <div id="stats-body"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. End -->
+  <section id="screen-end" class="screen page" hidden>
+    <header class="bar"><span class="title" data-title>Art Is All You Need</span></header>
+    <div class="end-layout">
+      <div>
+        <p id="end-status" class="muted"></p>
+        <div id="results" class="results"></div>
+      </div>
+      <aside class="end-side">
+        <div id="qr" class="qr"></div>
+        <button id="save-png" type="button">Save as image</button>
+        <button id="again" type="button" class="link">start again</button>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Phones / small screens -->
+  <section id="screen-mobile" class="screen center" hidden>
+    <div class="start">
+      <h1 data-title>Art Is All You Need</h1>
+      <p>This piece needs a laptop or desktop screen and a mouse or trackpad. Please open it on a computer.</p>
+    </div>
+  </section>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+// /all — collective view: what everyone kept vs. what nobody looked at.
+// Add ?test=1 to include test sessions.
+import './style.css';
+import { supabase } from './supabase.js';
+import { isTestRun } from './config.js';
+import { loadManifest, tileUrl, byId } from './images.js';
+import { SUB_ORDER, SUB_LABELS } from './results.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (x) => `${Math.round(x * 100)}%`;
+
+function bars(rows, fmt) {
+  const max = Math.max(1e-9, ...rows.map((r) => r.value));
+  return `<div class="bars">${rows.map((r) => `<div class="bar-row" title="${esc(r.label)}: ${fmt(r.value)}">
+    <span class="bar-label">${esc(r.label)}</span>
+    <span class="bar-track"><span class="bar-fill" style="width:${(r.value / max) * 100}%"></span></span>
+    <span class="bar-value">${fmt(r.value)}</span></div>`).join('')}</div>`;
+}
+
+function thumbs(list, imagesById, caption) {
+  if (!list.length) return '<p class="muted">Not enough data yet.</p>';
+  return `<div class="thumbs">${list.map((x) => {
+    const img = imagesById[x.image_id];
+    return `<figure>${img ? `<img src="${esc(tileUrl(img))}" alt="${esc(img.title || '')}">` : ''}<figcaption>${esc(caption(x))}</figcaption></figure>`;
+  }).join('')}</div>`;
+}
+
+async function main() {
+  if (!supabase) { $('#all').innerHTML = '<p>The collective view needs the database (Supabase) to be connected.</p>'; return; }
+  const includeTest = isTestRun();
+  const [{ data, error }, images] = await Promise.all([
+    supabase.rpc('collective_stats', { p_include_test: includeTest }),
+    loadManifest(),
+  ]);
+  if (error) throw error;
+  const imagesById = byId(images);
+  const rows = (data.by_subcategory || []).sort((a, b) => SUB_ORDER.indexOf(a.subcategory) - SUB_ORDER.indexOf(b.subcategory));
+  const totalDwell = rows.reduce((a, r) => a + Number(r.dwell_ms), 0) || 1;
+  const totalShown = rows.reduce((a, r) => a + Number(r.shown), 0) || 1;
+
+  $('#all').innerHTML = `
+    <h2>What we kept, what we let disappear</h2>
+    <p class="muted">${data.sessions} session${data.sessions === 1 ? '' : 's'}${includeTest ? ' (including test runs)' : ''} · ${totalShown} images shown.</p>
+
+    <h3>Survival by category</h3>
+    <p class="muted">Share of appearances that got at least a moment of attention.</p>
+    ${bars(rows.map((r) => ({ label: SUB_LABELS[r.subcategory] || r.subcategory, value: r.shown ? r.attended / r.shown : 0 })), pct)}
+
+    <h3>Attention index</h3>
+    <p class="muted">Share of attention ÷ share of appearances. Above 1.0 = looked at more than its fair share.</p>
+    ${bars(rows.map((r) => ({ label: SUB_LABELS[r.subcategory] || r.subcategory, value: (r.dwell_ms / totalDwell) / (r.shown / totalShown) })), (v) => v.toFixed(2))}
+
+    <h3>The collective collection</h3>
+    <p class="muted">Images that held the most attention overall.</p>
+    ${thumbs(data.top_images || [], imagesById, (x) => `${(x.dwell_ms / 1000).toFixed(1)} s`)}
+
+    <h3>The forgotten</h3>
+    <p class="muted">Shown, but nobody looked.</p>
+    ${thumbs(data.forgotten || [], imagesById, (x) => `shown ${x.shown}×`)}`;
+}
+
+main().catch((e) => { console.error(e); $('#all').innerHTML = `<p>Something went wrong: ${esc(e.message)}</p>`; });
