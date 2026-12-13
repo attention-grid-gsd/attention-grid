@@ -5,13 +5,14 @@
 // mode is 'gaze' (camera on, calibrated, ready for createGazeSource) or 'mouse'
 // (camera refused, not available, or the visitor chose the mouse).
 // errorPx is the measured average gaze error after calibration (stored with the session).
-import { startCamera, stopCamera, showCameraPreview, capturePoint, samplePredictions } from './gaze.js';
+import { startCamera, stopCamera, showCameraPreview, capturePoint, finishCalibration, samplePredictions } from './gaze.js';
 
 const DOT_HOLD_MS = 1200;    // after the click the dot shrinks this long while the eyes are measured
-// 13 calibration dots (% of the window), spread over the area the image grid covers:
-// centre first, then the outer ring, then four in between.
+// 13 calibration dots (% of the window): centre first, then an outer ring that reaches just beyond
+// the centres of the corner and edge images (so those are inside the calibrated area, not at its
+// rim), then four in between.
 const CALIB_POINTS = [
-  [50, 50], [10, 18], [90, 18], [90, 82], [10, 82], [50, 18], [90, 50], [50, 82], [10, 50],
+  [50, 50], [7, 15], [93, 15], [93, 85], [7, 85], [50, 15], [93, 50], [50, 85], [7, 50],
   [30, 34], [70, 34], [70, 66], [30, 66],
 ];
 // 4 check dots at places that were NOT calibrated.
@@ -143,9 +144,11 @@ export async function runCalibration({ cols = 6, showDot = false, engine = 'iris
     );
     if (go === 'mouse') return useMouse();
     await clickDots();
+    finishCalibration();
 
     await panel('Quick check', 'Now just look at each of the 4 dots until it moves on. No clicking.', [['go', 'Start']]);
     const errorPx = await checkAccuracy();
+    finishCalibration();   // the check dots were learned from too: tune again with all 17
     const tile = innerWidth / cols;
     const good = errorPx !== null && errorPx < GOOD_ERROR_TILES * tile;
 

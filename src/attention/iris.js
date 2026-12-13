@@ -6,12 +6,14 @@
 //   - how open each eye is (lids drop when looking down),
 //   - MediaPipe's own "eye look up/down/in/out" scores,
 //   - the head's rotation and position,
-// and a ridge regression, trained on the calibration dots, maps those numbers to screen x / y.
+// and a ridge regression, trained on the calibration dots and tuned by cross-validation
+// (regress.js), maps those numbers to screen x / y.
 // Everything runs locally; no picture leaves the computer.
 //
 // Engine interface (shared with the WebGazer engine in gaze.js):
 //   start({ showDot }), showPreview(on), record(x, y), setListener(fn | null), stop()
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { createRegressor } from './regress.js';
 
 const WASM_PATH = '/mediapipe/tasks-wasm';           // copied by scripts/copy-mediapipe.mjs
 const MODEL_PATH = '/models/face_landmarker.task';
@@ -26,8 +28,9 @@ const LOOK_SHAPES = [
   'eyeLookInLeft', 'eyeLookInRight', 'eyeLookOutLeft', 'eyeLookOutRight',
 ];
 const BLINK_SHAPES = ['eyeBlinkLeft', 'eyeBlinkRight'];
-const RIDGE = 1;            // regularisation strength
-const MIN_SAMPLES = 24;     // no predictions before this many calibration samples
+// Eyelids drop when looking down, which MediaPipe partly reads as a blink. Only a clear blink is
+// discarded; a lower limit throws away the frames for the bottom row of images.
+const BLINK_LIMIT = 0.8;
 
 export async function loadLandmarker() {
   const files = await FilesetResolver.forVisionTasks(WASM_PATH);
@@ -50,7 +53,7 @@ export function extractFeatures(result, w, h) {
 
   const shapes = {};
   for (const c of result.faceBlendshapes?.[0]?.categories || []) shapes[c.categoryName] = c.score;
-  if (BLINK_SHAPES.some((n) => (shapes[n] ?? 0) > 0.5)) return null;
+  if (BLINK_SHAPES.every((n) => (shapes[n] ?? 0) > BLINK_LIMIT)) return null;
 
   const pt = (i) => [lm[i].x * w, lm[i].y * h];
   const f = [];
@@ -75,53 +78,20 @@ export function extractFeatures(result, w, h) {
   if (m && m.length >= 16) f.push(m[8] * 3, m[9] * 3, m[1] * 3, m[12] / 10, m[13] / 10, m[14] / 50);
   else f.push(0, 0, 0, 0, 0, 0);
 
+  // The eye is a ball, so the iris moves less per centimetre of screen towards the edges.
+  // Squared terms let the fit bend to follow that instead of assuming a straight-line relation.
+  const u = (f[0] + f[3]) / 2, v = (f[1] + f[4]) / 2;
+  f.push(u * u * 0.5, v * v * 0.5, u * v * 0.5);
+
   f.push(1);                                           // constant term
   return f.every(Number.isFinite) ? f : null;
 }
 
-// Ridge regression: finds weights so that features · weights ≈ target. The constant term is not shrunk.
-export function fitRidge(X, y, lambda = RIDGE) {
-  const d = X[0].length;
-  const A = Array.from({ length: d }, () => new Float64Array(d + 1));
-  for (let r = 0; r < X.length; r++) {
-    const x = X[r];
-    for (let i = 0; i < d; i++) {
-      A[i][d] += x[i] * y[r];
-      for (let j = 0; j < d; j++) A[i][j] += x[i] * x[j];
-    }
-  }
-  for (let i = 0; i < d - 1; i++) A[i][i] += lambda;
-  A[d - 1][d - 1] += 1e-9;
-  // Gaussian elimination with partial pivoting
-  for (let c = 0; c < d; c++) {
-    let p = c;
-    for (let r = c + 1; r < d; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    [A[c], A[p]] = [A[p], A[c]];
-    const piv = A[c][c];
-    if (Math.abs(piv) < 1e-12) continue;
-    for (let r = 0; r < d; r++) {
-      if (r === c) continue;
-      const k = A[r][c] / piv;
-      if (k) for (let j = c; j <= d; j++) A[r][j] -= k * A[c][j];
-    }
-  }
-  return A.map((row, i) => (Math.abs(row[i]) < 1e-12 ? 0 : row[d] / row[i]));
-}
-
-const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
-
 export async function createIrisEngine() {
   let landmarker = null, stream = null, video = null, box = null, dotEl = null;
   let running = false, listener = null, lastFeat = null, lastFeatAt = 0, lastTs = -1;
-  const X = [], Yx = [], Yy = [];
-  let wx = null, wy = null, dirty = false;
+  const reg = createRegressor();
   let capture = null;        // while a calibration dot is held: every frame's measurements are collected here
-
-  const refit = () => {
-    dirty = false;
-    if (X.length < MIN_SAMPLES) { wx = wy = null; return; }
-    wx = fitRidge(X, Yx); wy = fitRidge(X, Yy);
-  };
 
   const onFrame = () => {
     if (!running) return;
@@ -134,8 +104,7 @@ export async function createIrisEngine() {
       if (feat) { lastFeat = feat; lastFeatAt = now; }
       if (feat && capture && now >= capture.from) capture.frames.push(feat);
       box.dataset.face = feat ? 'yes' : 'no';
-      if (dirty) refit();
-      const p = feat && wx ? { x: dot(feat, wx), y: dot(feat, wy) } : null;
+      const p = feat ? reg.predict(feat) : null;
       if (dotEl) {
         dotEl.hidden = !p;
         if (p) dotEl.style.transform = `translate(${p.x}px, ${p.y}px)`;
@@ -178,8 +147,7 @@ export async function createIrisEngine() {
     // "The visitor is looking at (x, y) right now": keep the current measurements with that answer.
     record(x, y) {
       if (!lastFeat || performance.now() - lastFeatAt > 200) return;   // no fresh look at the eyes
-      X.push(lastFeat); Yx.push(x); Yy.push(y);
-      dirty = true;
+      reg.add(reg.group(x, y), lastFeat);
     },
     // Calibration dot at (x, y), looked at for `ms`: keep EVERY camera frame in that time (about 30 a
     // second) instead of a handful, then drop the frames where the eyes were clearly somewhere else
@@ -194,13 +162,19 @@ export async function createIrisEngine() {
       const med = EYE.map((i) => { const v = frames.map((f) => f[i]).sort((a, b) => a - b); return v[v.length >> 1]; });
       const dist = frames.map((f) => EYE.reduce((sum, i, k) => sum + Math.abs(f[i] - med[k]), 0));
       const typical = [...dist].sort((a, b) => a - b)[dist.length >> 1];
+      const g = reg.group(x, y);
       let kept = 0;
       frames.forEach((f, i) => {
         if (dist[i] > 2.5 * typical + 0.05) return;
-        X.push(f); Yx.push(x); Yy.push(y); kept++;
+        reg.add(g, f); kept++;
       });
-      dirty = true;
       return kept;
+    },
+    // Call when a round of calibration dots is complete: cross-validates and tunes the fit.
+    finish() {
+      const info = reg.tune();
+      console.info('iris calibration', info);
+      return info;
     },
     setListener(fn) { listener = fn; },
     stop() {

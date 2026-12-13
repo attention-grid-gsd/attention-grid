@@ -78,6 +78,9 @@ export async function capturePoint(x, y, ms) {
   }
 }
 
+// A round of calibration dots is complete: lets the engine tune itself on everything it has seen.
+export function finishCalibration() { return engine?.finish?.() ?? null; }
+
 // Collects raw predictions for `ms` and resolves with the list of {x, y}.
 export function samplePredictions(ms) {
   return new Promise((resolve) => {
@@ -101,11 +104,17 @@ export function stopCamera() {
 // driftCorrection: there are only a few places to look at (the tiles), so over many looks the gaze
 //             should sit, on average, on tile centres. If it sits consistently off to one side, the
 //             visitor has shifted in their seat since calibration; that shift is measured and
-//             subtracted, a little after every look. It can never move the gaze by more than 0.4 tiles.
-export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, stickiness = 0.62, driftCorrection = true } = {}) {
-  const DRIFT_RATE = 0.12;      // share of each look's offset that is taken over
-  const DRIFT_MAX = 0.4;        // limit, in tile widths
-  const DRIFT_MIN_FRAMES = 8;   // a look needs this many frames (about 300 ms) to count
+//             subtracted, a little at a time. It can never move the gaze by more than 0.3 tiles.
+export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, stickiness = 0.57, driftCorrection = true } = {}) {
+  const DRIFT_RATE = 0.06;      // share of each look's offset that is taken over
+  const DRIFT_MAX = 0.3;        // limit, in tile widths
+  const DRIFT_MIN_FRAMES = 12;  // a look needs this many frames (about 400 ms) to count
+  const DRIFT_TRUST = 0.3;      // only looks that sat this close to the tile centre (in tile widths) count:
+                                // a look near a border may really belong to the neighbour, and learning
+                                // from it would push the correction the wrong way and make it worse over time
+  const DRIFT_SPREAD = 4;       // the last few looks must be on at least this many different tiles, so that
+                                // staring at one image (or one corner) can't drag the whole screen towards it
+  let driftLooks = [];          // recent trusted looks: { slot, dx, dy }
   let drift = { x: 0, y: 0 };
   let look = [];                // offsets from the tile centre during the current look: { dx, dy }
   let current = null;
@@ -146,11 +155,17 @@ export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, s
     if (!driftCorrection || frames.length < DRIFT_MIN_FRAMES) return;
     const t = tiles.find((q) => q.slot === current);
     if (!t) return;
+    const dx = median(frames.map((f) => f.dx)), dy = median(frames.map((f) => f.dy));
+    if (Math.abs(dx) > DRIFT_TRUST * t.w || Math.abs(dy) > DRIFT_TRUST * t.h) return;
+    driftLooks.push({ slot: current, dx, dy });
+    if (driftLooks.length > 8) driftLooks.shift();
+    if (new Set(driftLooks.map((l) => l.slot)).size < DRIFT_SPREAD) return;
+    // Move by a share of the typical offset of the recent looks (not just this one).
     const lim = DRIFT_MAX * t.w;
     const clamp = (v) => Math.max(-lim, Math.min(lim, v));
     drift = {
-      x: clamp(drift.x + DRIFT_RATE * median(frames.map((f) => f.dx))),
-      y: clamp(drift.y + DRIFT_RATE * median(frames.map((f) => f.dy))),
+      x: clamp(drift.x + DRIFT_RATE * median(driftLooks.map((l) => l.dx))),
+      y: clamp(drift.y + DRIFT_RATE * median(driftLooks.map((l) => l.dy))),
     };
   };
 

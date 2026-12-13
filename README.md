@@ -68,10 +68,11 @@ Set **Input** to `gaze` in `/admin`, or add `?input=gaze` to the URL to try it. 
 
 - `src/attention/gaze.js`: loads [WebGazer](https://webgazer.cs.brown.edu/) on demand and maps each gaze prediction to the nearest tile. Predictions are median-smoothed over 250 ms; a tile gets attention after 120 ms of steady gaze, keeps it until gaze is clearly on another tile, and loses it after 400 ms away (blinks are ignored). The page goes full screen for calibration.
 - `src/attention/iris.js`: a second, interchangeable eye tracker built on MediaPipe iris landmarks, eye-look scores and head pose, with its own ridge regression. Choose with **Gaze engine** in `/admin` or `?engine=iris` / `?engine=webgazer`. The engine used is saved as `viewport.gaze_engine`, so the two can be compared by `gaze_error_px`. Its model is `public/models/face_landmarker.task` (MediaPipe, Apache-2.0).
+- `src/attention/regress.js`: the iris engine's fit. Each calibration dot is left out in turn and predicted from the others; that picks the ridge strength and corrects the fit's pull towards the screen centre, which otherwise makes corner images hard to reach.
 - `src/attention/calibrate.js`: the calibration screen.
 - `scripts/copy-mediapipe.mjs`: copies the engines' run-time files into `public/mediapipe/` before `dev` and `build`.
 - The camera picture is processed in the browser and never stored or sent. Calibration is not kept between visitors.
-- Drift correction: during the session the gaze is slowly re-centred on the tiles people look at, which compensates for shifting in the seat (limit 0.4 tile; `&gazedrift=0` turns it off for comparison).
+- Drift correction: during the session the gaze is slowly re-centred on the tiles people look at, which compensates for shifting in the seat (limit 0.3 tile, only from looks that sat near a tile centre and were spread over several tiles; `&gazedrift=0` turns it off for comparison).
 - Debug: add `&gazedot=1` to see a red dot where the tracker thinks you are looking.
 - Limits: accuracy is about one tile (≈4.4 cm on a 13" laptop at 3×6), so don't add rows. It needs good light, a still head, and Chrome/Edge/Firefox over https or localhost. WebGazer is licensed GPLv3 (LGPLv3 for small organisations); fine for a class project, check before any commercial use.
 
