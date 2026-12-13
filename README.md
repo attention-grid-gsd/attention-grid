@@ -72,7 +72,6 @@ Set **Input** to `gaze` in `/admin`, or add `?input=gaze` to the URL to try it. 
 - `src/attention/calibrate.js`: the calibration screen.
 - `scripts/copy-mediapipe.mjs`: copies the engines' run-time files into `public/mediapipe/` before `dev` and `build`.
 - The camera picture is processed in the browser and never stored or sent. Calibration is not kept between visitors.
-- Drift correction: during the session the gaze is slowly re-centred on the tiles people look at, which compensates for shifting in the seat (limit 0.3 tile, only from looks that sat near a tile centre and were spread over several tiles; `&gazedrift=0` turns it off for comparison).
 - Debug: add `&gazedot=1` to see a red dot where the tracker thinks you are looking.
 - Limits: accuracy is about one tile (≈4.4 cm on a 13" laptop at 3×6), so don't add rows. It needs good light, a still head, and Chrome/Edge/Firefox over https or localhost. WebGazer is licensed GPLv3 (LGPLv3 for small organisations); fine for a class project, check before any commercial use.
 

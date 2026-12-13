@@ -101,22 +101,8 @@ export function stopCamera() {
 // smoothMs: predictions are averaged (median) over this window before deciding on a tile.
 // stickiness: to leave the current tile, gaze must be this far from its centre, in tile widths
 //             (0.5 = exactly the border); a little more than 0.5 stops flicker between neighbours.
-// driftCorrection: there are only a few places to look at (the tiles), so over many looks the gaze
-//             should sit, on average, on tile centres. If it sits consistently off to one side, the
-//             visitor has shifted in their seat since calibration; that shift is measured and
-//             subtracted, a little at a time. It can never move the gaze by more than 0.3 tiles.
-export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, stickiness = 0.57, driftCorrection = true } = {}) {
-  const DRIFT_RATE = 0.06;      // share of each look's offset that is taken over
-  const DRIFT_MAX = 0.3;        // limit, in tile widths
-  const DRIFT_MIN_FRAMES = 12;  // a look needs this many frames (about 400 ms) to count
-  const DRIFT_TRUST = 0.3;      // only looks that sat this close to the tile centre (in tile widths) count:
-                                // a look near a border may really belong to the neighbour, and learning
-                                // from it would push the correction the wrong way and make it worse over time
-  const DRIFT_SPREAD = 4;       // the last few looks must be on at least this many different tiles, so that
-                                // staring at one image (or one corner) can't drag the whole screen towards it
-  let driftLooks = [];          // recent trusted looks: { slot, dx, dy }
-  let drift = { x: 0, y: 0 };
-  let look = [];                // offsets from the tile centre during the current look: { dx, dy }
+// Nothing is learned or adjusted during the session: what calibration produced is used as it is.
+export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, stickiness = 0.57 } = {}) {
   let current = null;
   let candidate = null;
   let candidateSince = 0;
@@ -149,29 +135,8 @@ export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, s
     return top && grid.contains(top) ? best.slot : null;
   };
 
-  // A look at a tile has ended: nudge the drift estimate by where the gaze sat relative to its centre.
-  const learnDrift = () => {
-    const frames = look; look = [];
-    if (!driftCorrection || frames.length < DRIFT_MIN_FRAMES) return;
-    const t = tiles.find((q) => q.slot === current);
-    if (!t) return;
-    const dx = median(frames.map((f) => f.dx)), dy = median(frames.map((f) => f.dy));
-    if (Math.abs(dx) > DRIFT_TRUST * t.w || Math.abs(dy) > DRIFT_TRUST * t.h) return;
-    driftLooks.push({ slot: current, dx, dy });
-    if (driftLooks.length > 8) driftLooks.shift();
-    if (new Set(driftLooks.map((l) => l.slot)).size < DRIFT_SPREAD) return;
-    // Move by a share of the typical offset of the recent looks (not just this one).
-    const lim = DRIFT_MAX * t.w;
-    const clamp = (v) => Math.max(-lim, Math.min(lim, v));
-    drift = {
-      x: clamp(drift.x + DRIFT_RATE * median(driftLooks.map((l) => l.dx))),
-      y: clamp(drift.y + DRIFT_RATE * median(driftLooks.map((l) => l.dy))),
-    };
-  };
-
   const set = (slot) => {
     if (slot === current) return;
-    if (current !== null) learnDrift();
     if (current !== null) handlers.onLeave(current);
     current = slot;
     if (current !== null) handlers.onEnter(current);
@@ -182,23 +147,15 @@ export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, s
     if (data) recent.push({ t: now, x: data.x, y: data.y });
     while (recent.length && now - recent[0].t > smoothMs) recent.shift();
     // Face lost (blink, looking away): no new point; once the window empties there is no gaze.
-    let slot = null;
-    if (data && recent.length) {
-      const x = median(recent.map((p) => p.x)) - drift.x, y = median(recent.map((p) => p.y)) - drift.y;
-      slot = slotAt(x, y);
-      if (slot !== null && slot === current) {
-        const t = tiles.find((q) => q.slot === slot);
-        look.push({ dx: x - t.cx, dy: y - t.cy });
-      }
-    }
+    const slot = data && recent.length
+      ? slotAt(median(recent.map((p) => p.x)), median(recent.map((p) => p.y)))
+      : null;
     if (slot !== candidate) { candidate = slot; candidateSince = now; }
     if (candidate === current) return;
     if (now - candidateSince >= (candidate === null ? lostMs : holdMs)) set(candidate);
   };
 
-  const onBlur = () => { candidate = null; recent = []; look = []; set(null); };
-  // People look at what they click (stats, end): each click is a free calibration sample.
-  const onClick = (e) => { if (e.isTrusted) recordPoint(e.clientX, e.clientY); };
+  const onBlur = () => { candidate = null; recent = []; set(null); };
 
   return {
     name: 'gaze',
@@ -207,17 +164,15 @@ export function createGazeSource({ holdMs = 120, lostMs = 400, smoothMs = 250, s
       measure();
       window.addEventListener('resize', measure);
       window.addEventListener('blur', onBlur);
-      document.addEventListener('click', onClick, true);
       engine.setListener(onGaze);
     },
     stop() {
       set(null);
       window.removeEventListener('resize', measure);
       window.removeEventListener('blur', onBlur);
-      document.removeEventListener('click', onClick, true);
       stopCamera();
     },
     // Called by the engine when it pauses; forces a "leave" so no time is counted while paused.
-    release() { candidate = null; recent = []; look = []; set(null); },
+    release() { candidate = null; recent = []; set(null); },
   };
 }

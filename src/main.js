@@ -64,7 +64,7 @@ async function startSession(displayName) {
     ({ mode: inputMode, errorPx: gazeErrorPx } = await runCalibration({ cols: settings.cols, showDot, engine: settings.gazeEngine }));
   }
   const attention = inputMode === 'gaze'
-    ? (await import('./attention/gaze.js')).createGazeSource({ driftCorrection: new URLSearchParams(location.search).get('gazedrift') !== '0' })
+    ? (await import('./attention/gaze.js')).createGazeSource()
     : createMouseSource();
   const logger = createLogger(supabase, sessionId, inputMode);
   const sampler = createRandomSampler(images, settings);
