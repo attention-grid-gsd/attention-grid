@@ -19,6 +19,17 @@
     </form>
   </section>
 
+  <!-- 1b. Gaze calibration (only when the input is "gaze") -->
+  <section id="screen-calibrate" class="screen calib" hidden>
+    <div id="calib-panel" class="calib-panel">
+      <h2 id="calib-title"></h2>
+      <p id="calib-text"></p>
+      <div id="calib-actions" class="calib-actions"></div>
+    </div>
+    <button id="calib-dot" class="calib-dot" type="button" hidden></button>
+    <p id="calib-hint" class="calib-hint" hidden></p>
+  </section>
+
   <!-- 2. Grid -->
   <section id="screen-grid" class="screen" hidden>
     <header class="bar">

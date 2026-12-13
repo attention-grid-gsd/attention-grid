@@ -27,6 +27,29 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .consent { display: flex; gap: .6rem; align-items: flex-start; font-size: .85rem; color: #444; line-height: 1.4; }
 .consent input { margin-top: .2rem; }
 
+/* ---------- gaze calibration ---------- */
+.calib { position: fixed; inset: 0; display: grid; place-items: center; padding: 2rem; }
+.calib-panel { width: min(460px, 100%); display: grid; gap: .8rem; line-height: 1.45; }
+.calib-panel h2 { font-weight: 600; font-size: 1.5rem; margin: 0; }
+.calib-panel p { margin: 0; color: #444; }
+.calib-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: .4rem; }
+.calib-dot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; padding: 0; border-radius: 50%; border: none; background: var(--ink); color: #fff; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.calib-dot.shrink { transform: scale(.25); transition: transform 1.2s linear; cursor: default; }
+.calib-dot.pulse { animation: calib-pulse 1.1s ease-in-out infinite; }
+@keyframes calib-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(17,17,17,.35); } 50% { box-shadow: 0 0 0 14px rgba(17,17,17,0); } }
+.calib-hint { position: absolute; margin: 30px 0 0; white-space: nowrap; font-size: .95rem; color: #444; pointer-events: none; }
+.calib-hint[data-align="center"] { transform: translateX(-50%); }
+.calib-hint.above { margin: -52px 0 0; }
+.calib-dot.check { background: #c0392b; cursor: default; width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+#webgazerVideoContainer { top: 16px !important; left: 16px !important; z-index: 5; }
+
+.iris-preview { position: fixed; top: 16px; left: 16px; z-index: 5; width: 320px; border: 4px solid #c0392b; line-height: 0; }
+.iris-preview[data-face="yes"] { border-color: #2e9e5b; }
+.iris-preview video { width: 100%; transform: scaleX(-1); }
+/* keep the camera running while the preview is hidden */
+.iris-preview[hidden] { display: block !important; opacity: 0; pointer-events: none; width: 2px; }
+.iris-dot { position: fixed; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: #e0245e; opacity: .7; z-index: 9; pointer-events: none; }
+
 /* ---------- grid screen ---------- */
 #screen-grid { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 #screen-grid > header, #screen-grid > footer { flex: none; }

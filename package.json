@@ -4,13 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-mediapipe.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-mediapipe.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0",
     "@supabase/supabase-js": "^2.120.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "webgazer": "^3.5.3"
   },
   "devDependencies": {
     "vite": "^6.3.0"

@@ -53,8 +53,20 @@ async function init() {
 async function startSession(displayName) {
   const sessionId = uuid();
   const clock = createClock();
-  const logger = createLogger(supabase, sessionId, settings.inputMode);
-  const attention = createMouseSource();
+
+  // Input: mouse by default. In gaze mode the visitor calibrates first; if the camera is refused
+  // or they prefer not to, the session runs with the mouse and is recorded as such.
+  let inputMode = 'mouse', gazeErrorPx = null;
+  if (settings.inputMode === 'gaze') {
+    show('screen-calibrate');
+    const { runCalibration } = await import('./attention/calibrate.js');
+    const showDot = new URLSearchParams(location.search).get('gazedot') === '1';   // debug: show where it thinks you look
+    ({ mode: inputMode, errorPx: gazeErrorPx } = await runCalibration({ cols: settings.cols, showDot, engine: settings.gazeEngine }));
+  }
+  const attention = inputMode === 'gaze'
+    ? (await import('./attention/gaze.js')).createGazeSource({ driftCorrection: new URLSearchParams(location.search).get('gazedrift') !== '0' })
+    : createMouseSource();
+  const logger = createLogger(supabase, sessionId, inputMode);
   const sampler = createRandomSampler(images, settings);
 
   show('screen-grid');
@@ -71,7 +83,7 @@ async function startSession(displayName) {
     display_name: displayName,
     is_test: isTest,
     config: settings,
-    viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, tile_px: Math.round(tilePx || 0) },
+    viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, tile_px: Math.round(tilePx || 0), gaze_error_px: gazeErrorPx, gaze_engine: inputMode === 'gaze' ? settings.gazeEngine : null },
     user_agent: navigator.userAgent,
   });
 

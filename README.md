@@ -14,7 +14,7 @@ Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and
 | `/all` | Collective view (add `?test=1` to include test sessions) |
 | `/admin` | Live settings, image catalog sync, CSV export (password-protected) |
 
-Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`.
+Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`.
 
 ## Run locally
 ```bash
@@ -32,6 +32,7 @@ Vercel (framework: Vite) with env vars `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_
 src/main.js              start screen → session → end screen
 src/grid.js              tile life cycle (entering → unseen/grace → attended → linger → fading → gone → gap → new)
 src/attention/mouse.js   input: reports which tile has attention (onEnter/onLeave)
+src/attention/gaze.js    same interface, from the webcam (WebGazer); calibrate.js is its setup screen
 src/sampler.js           next image: weighted random by category, no repeats in a session
 src/clock.js             session clock (ms since start, excluding paused time)
 src/logger.js            batches data to Supabase every 5 s and at the end
@@ -62,14 +63,17 @@ Grid rows/cols, dwell threshold, grace period, linger multiplier (+ min/max), fa
 ```
 Subcategories: `art_historic`, `art_modern`, `news`, `ads`, plus `other` reserved for future non-art sources. Tiles are square (800×800 WebP recommended). After changing images: push, then `/admin` → **Sync image catalog**. To host images elsewhere (e.g. Supabase Storage), set `VITE_TILES_BASE`.
 
-## Adding gaze tracking (Phase 2, Yolanda)
-Create `src/attention/gaze.js` with the same interface as `mouse.js`:
-```js
-export function createGazeSource() {
-  return { name: 'gaze', start(gridEl, { onEnter, onLeave }) {...}, stop() {...}, release() {...} };
-}
-```
-Map each gaze prediction (e.g. WebGazer) to the tile under it, smooth it (e.g. require ~100–200 ms on a tile before calling `onEnter`), and call `onEnter(slot)` / `onLeave(slot)`. Then pick the source in `main.js` based on `settings.inputMode` and add a calibration screen before the grid. The logger already stores `input_mode` on sessions and events, so nothing in the database changes. Tile size is about 4.4 cm on a 13" laptop at 3×6, roughly the accuracy limit of webcam gaze; don't add rows.
+## Gaze tracking (webcam, optional)
+Set **Input** to `gaze` in `/admin`, or add `?input=gaze` to the URL to try it. Visitors then get a calibration step before the grid: camera permission → face position → 13 dots, one click each (the eyes are measured on every camera frame while the dot shrinks) → a 4-dot accuracy check. If the camera is refused or tracking is poor they can continue with the mouse, and the session is recorded with the input that was actually used (`input_mode`). The measured error is saved as `viewport.gaze_error_px`.
+
+- `src/attention/gaze.js`: loads [WebGazer](https://webgazer.cs.brown.edu/) on demand and maps each gaze prediction to the nearest tile. Predictions are median-smoothed over 250 ms; a tile gets attention after 120 ms of steady gaze, keeps it until gaze is clearly on another tile, and loses it after 400 ms away (blinks are ignored). The page goes full screen for calibration.
+- `src/attention/iris.js`: a second, interchangeable eye tracker built on MediaPipe iris landmarks, eye-look scores and head pose, with its own ridge regression. Choose with **Gaze engine** in `/admin` or `?engine=iris` / `?engine=webgazer`. The engine used is saved as `viewport.gaze_engine`, so the two can be compared by `gaze_error_px`. Its model is `public/models/face_landmarker.task` (MediaPipe, Apache-2.0).
+- `src/attention/calibrate.js`: the calibration screen.
+- `scripts/copy-mediapipe.mjs`: copies the engines' run-time files into `public/mediapipe/` before `dev` and `build`.
+- The camera picture is processed in the browser and never stored or sent. Calibration is not kept between visitors.
+- Drift correction: during the session the gaze is slowly re-centred on the tiles people look at, which compensates for shifting in the seat (limit 0.4 tile; `&gazedrift=0` turns it off for comparison).
+- Debug: add `&gazedot=1` to see a red dot where the tracker thinks you are looking.
+- Limits: accuracy is about one tile (≈4.4 cm on a 13" laptop at 3×6), so don't add rows. It needs good light, a still head, and Chrome/Edge/Firefox over https or localhost. WebGazer is licensed GPLv3 (LGPLv3 for small organisations); fine for a class project, check before any commercial use.
 
 ## Swapping the sampler (RankNet, later)
 `src/sampler.js` exposes `pickNext({ onBoard, history })`. A learned ranker only needs to implement the same function and be selected via `settings.sampler`.

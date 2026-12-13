@@ -19,7 +19,8 @@ export const DEFAULTS = {
   autoEndS: 300,
   sampler: 'random',
   categoryWeights: { art_historic: 0.25, art_modern: 0.25, news: 0.25, ads: 0.25, other: 0 },
-  inputMode: 'mouse',
+  inputMode: 'mouse',      // 'mouse' | 'gaze' (webcam eye tracking with a calibration step; falls back to mouse)
+  gazeEngine: 'iris',      // 'iris' | 'webgazer' — which eye tracker gaze mode uses (see src/attention/gaze.js)
 };
 
 // Human-readable descriptions + ranges, used by /admin.
@@ -39,13 +40,15 @@ export const SETTINGS_SCHEMA = [
   { key: 'blankGapMs', type: 'number', min: 0, max: 5000, step: 100, label: 'Blank gap (ms)' },
   { key: 'endEnabledAfterS', type: 'number', min: 0, max: 600, step: 5, label: 'End button enabled after (s)' },
   { key: 'autoEndS', type: 'number', min: 30, max: 3600, step: 10, label: 'Auto-end after (s)' },
+  { key: 'inputMode', type: 'select', options: ['mouse', 'gaze'], label: 'Input — mouse hover, or gaze (webcam eye tracking, visitors calibrate first)' },
+  { key: 'gazeEngine', type: 'select', options: ['webgazer', 'iris'], label: 'Gaze engine — only used when Input is gaze' },
   { key: 'categoryWeights', type: 'weights', label: 'Category share (relative weights)' },
 ];
 
 // URL shortcuts, e.g. /?fade=200&grace=500&rows=4&test=1
 const URL_MAP = {
   rows: 'rows', cols: 'cols', dwell: 'dwellThresholdMs', grace: 'graceMs', linger: 'lingerMultiplier',
-  fade: 'fadeMs', style: 'fadeStyle', gap: 'blankGapMs', autoend: 'autoEndS', endafter: 'endEnabledAfterS',
+  fade: 'fadeMs', style: 'fadeStyle', gap: 'blankGapMs', autoend: 'autoEndS', endafter: 'endEnabledAfterS', input: 'inputMode', engine: 'gazeEngine',
 };
 
 export function mergeSettings(base, override) {
