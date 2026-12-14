@@ -213,3 +213,14 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .stage-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
 .stage-pair .stage { margin: 0 0 1.5rem; }
 @media (max-width: 760px) { .stage-pair { grid-template-columns: 1fr; } }
+
+/* written readings (summaryText.js) */
+.summary { max-width: 46rem; margin: 1rem 0 2rem; }
+.summary p { margin: 0 0 .6rem; line-height: 1.5; }
+.stills { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+.still { margin: 0; }
+.still img { width: 100%; display: block; border: 1px solid #e6e4df; }
+.still figcaption { font-size: 12px; margin-top: .3rem; }
+.history { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .6rem; margin: .4rem 0 2rem; }
+.history .still figcaption { font-size: 11px; }
+@media (max-width: 760px) { .stills { grid-template-columns: 1fr; } }

@@ -22,7 +22,7 @@ export const DEFAULTS = {
   zoneLayout: 'batches',   // 'batches': whole grid alternates visual / text batches · 'text-left' | 'text-right': split columns · 'off'
   batchSize: 0,            // images per batch for 'batches' (0 = one full board, rows × cols)
   textCols: 2,             // columns in the text zone (split layouts only)
-  showSimulated: true,     // public /all, /mosts, /cloud include the simulated visitors (not labelled on public pages)
+  showSimulated: true,     // public /all and /cloud include the simulated visitors (not labelled on public pages)
   mostLambda: 0.5,         // "The Most": how strongly what you let go pushes away (0–1)
   sampler: 'random',
   categoryWeights: { art_historic: 0.25, art_modern: 0.25, news: 0.25, ads: 0.25, other: 0 },

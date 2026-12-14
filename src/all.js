@@ -42,7 +42,7 @@ async function main() {
 
   // The room, live: the map and the composite, re-shuffling as sessions come in. Optional.
   loadSettings(supabase).then((settings) => import('./roomLive.js').then((L) =>
-    L.roomLive($('#live-map'), $('#live-cut'), { supabase, images, includeTest, lambda: settings.mostLambda })))
+    L.roomLive($('#live-map'), $('#live-cut'), { supabase, images, includeTest, lambda: settings.mostLambda, textEl: $('#room-text'), mapHistEl: $('#hist-map'), cutHistEl: $('#hist-cut') })))
     .catch((e) => console.warn('room live', e));
   // The room's most (found + composite). Optional; loads after the stats below.
   loadSettings(supabase).then((settings) => import('./mostView.js').then((M) =>

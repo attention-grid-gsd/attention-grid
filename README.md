@@ -12,7 +12,6 @@ Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and
 | `/` | The experience: name + consent → grid → end screen with results + QR |
 | `/r/<session-id>` | Personal results (phone-friendly, "save as image") |
 | `/all` | Collective view, with the room's most and composite (add `?test=1` to include test sessions) |
-| `/mosts` | Gallery of every personal most + the room over time (add `?test=1` to include test sessions) |
 | `/cloud` | Map of all 1,000 grid images placed by CLIP similarity, with named clusters and the room's attention as an overlay. Linked from the end screen, so it is seen after the experience, not before |
 | `/admin` | Live settings, image catalog sync, CSV export (password-protected) |
 
@@ -45,7 +44,9 @@ src/most.js              "The Most": pure functions (target vector, found most, 
 src/embeddings.js        loads CLIP vectors and fragment polygons from public/embeddings and public/segments
 src/composite.js         draws a composite from its recipe (tiles clipped by fragment polygons)
 src/mostView.js          the most / composite / made-of blocks, shared by every page
-src/mosts.js             /mosts gallery, filters and the room's history
+src/atlasStage.js        the animated CLIP map (results loop, stills, GIF)
+src/roomLive.js          /all: the room's live map and composite, with history stills
+src/summaryText.js       written readings of what was kept and let fade (personal and the room)
 src/cloud.js             /cloud image map (pan, zoom, clusters, attention overlay)
 src/config.js            default settings, admin schema, URL overrides
 src/admin.js, all.js, r.js   the other pages
@@ -103,7 +104,7 @@ Set **Input** to `gaze` in `/admin`, or add `?input=gaze` to the URL to try it. 
 - **Your most** (C1): the existing image closest to `v`. Candidates are the **found pool**, 1,000 images never shown in the grid, so it is always an image you haven't seen. Without a found pool, grid images not shown in your session. The next 4 are runner-ups. **Made of** = the 3 kept images with the highest dwell × similarity to your most.
 - **Your composite** (C2): 12–24 real **fragments** (pieces cut out of the tiles by SAM) from the images you kept, chosen for being close to `v` but not repeating each other (maximal marginal relevance, redundancy weight 0.3). The best fragments are drawn biggest, in the centre and on top; weaker ones smaller, toward the edges, behind. A light jitter is seeded by the session id, so the same session always gives the same picture. Only the **recipe** is saved (`{fragment_id, x, y, scale, rotation, z}` per fragment); any page can redraw it from the tiles.
 - **The room** (`/all`): the same computation over every non-test session: kept weight = total dwell per image across sessions; let go = every unattended appearance; fragments from the room's 40 most-attended images.
-- **The room over time** (`/mosts`): the room's most after 10, 20, 30… sessions, recomputed in the browser from the `v_most_exposures` view.
+- **The room over time** (`/all`, under the live stages): the room's map and composite after 10, 20, 30… sessions, recomputed in the browser from the `v_most_exposures` view.
 
 **Data.** `sessions` gains `most_image_id`, `most_runnerups`, `most_made_of`, `most_composite`, `most_version` (`clip-b32-seg-v1`) and `n_continues`. Visitors write them through `save_session_most` (once, within 30 min of the session ending, like `end_session`). Pages read through two views that contain no names: `v_most_exposures` (a hashed session key, never the id, since the id opens a named /r page) and `v_mosts`. Migration: `supabase/migrations/20261213_most.sql` (also appended to `schema.sql`).
 

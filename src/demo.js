@@ -1,4 +1,4 @@
-// Simulated visitors for presenting, on /all, /mosts and /cloud.
+// Simulated visitors for presenting, on /all and /cloud.
 // They live in public/demo/visitors.json (made by analysis/demo_visitors.mjs), are never written to
 // the database and never appear in exports. Public pages don't mention them (this is a trial
 // platform); internal pages label them.

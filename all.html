@@ -7,11 +7,15 @@
 </head>
 <body>
   <section class="page">
-    <header class="bar"><span class="title" data-title>Art Is All You Need</span><span class="small"><b>everyone</b> · <a href="/mosts">mosts</a></span></header>
+    <header class="bar"><span class="title" data-title>Art Is All You Need</span><span class="small"><b>everyone</b></span></header>
     <div class="wrap">
       <h2>The room, live</h2>
       <p class="muted small">All 1,000 images on their CLIP map, reshuffled by what everyone kept, then cut into the room's composite. Both update as new sessions come in; full screen for projecting.</p>
-      <div class="stage-pair"><figure id="live-map"></figure><figure id="live-cut"></figure></div>
+      <div id="room-text" class="summary"></div>
+      <div class="stage-pair">
+        <div><figure id="live-map"></figure><h3>The room's map over time</h3><p class="muted small">After every 10 sessions, and now.</p><div id="hist-map" class="history"></div></div>
+        <div><figure id="live-cut"></figure><h3>The room's composite over time</h3><p class="muted small">After every 10 sessions, and now.</p><div id="hist-cut" class="history"></div></div>
+      </div>
       <div id="room-most" class="most results"></div>
       <div id="all"><p class="muted">Loading…</p></div>
     </div>

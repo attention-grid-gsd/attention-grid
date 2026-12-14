@@ -186,6 +186,10 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
   }
   renderResults($('#results'), r, { imagesById, tileUrl, collective, name: displayName });
 
+  // The written reading: what was kept, what faded, compared with everyone.
+  { const box = document.createElement('div'); box.className = 'summary'; box.hidden = true; $('#results').before(box);
+    import('./summaryText.js').then((T) => T.personalSummary(box, { exposures: grid.exposures, imagesById, collective: collective, dwellThresholdMs: settings.dwellThresholdMs ?? 300, durationMs: r.durationMs })); }
+
   const qrBox = $('#qr');
   if (supabase) {
     const url = `${location.origin}/r/${sessionId}`;
@@ -214,7 +218,10 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
         const el = document.createElement('figure');
         el.hidden = true;
         $('#most').before(el);
-        S.personalStage(el, { kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most, srcFor: (id) => M.imageUrl(all[id] || { file: '' }) });
+        const stills = document.createElement('section');
+        stills.className = 'results'; stills.hidden = true;
+        $('#results').after(stills);
+        S.personalStage(el, { kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most, srcFor: (id) => M.imageUrl(all[id] || { file: '' }), stillsEl: stills });
       }).catch((e) => console.warn('map animation', e));
     } catch (e) { console.warn('most failed', e); }
   })();

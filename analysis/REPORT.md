@@ -2,13 +2,13 @@
 
 *Group MYALY · Quantitative Aesthetics · Fall 2026 · draft of 14 December 2026*
 
-This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I), and section J covers the animated map that shows visitors their results. Section K is a first look at attention data from the team's pilot sessions.
+This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I), and section J covers the animated map that shows visitors their results and the room. Section K is a first look at attention data from the team's pilot sessions, and section L asks whether a RankNet can predict attention from it.
 
 Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17 and 23 use **simulated** visitors or test sessions, run through the site's own code, because no real sessions have used the new features yet.
 
 ## A. The piece
 
-Visitors see a grid of found images: historic art, modern art, newspaper front pages and ads. Whatever they don't attend to fades and is replaced. Whatever they look at stays, and the longer they look, the longer it lingers. At the end they get two new artifacts built only from existing images: **their most**, an image they have never seen, chosen as the most like what they kept and the least like what they let go; and **their composite**, a dense collage of real fragments cut from the images they kept. The room accumulates the same two artifacts for everyone, and a gallery keeps them all.
+Visitors see a grid of found images: historic art, modern art, newspaper front pages and ads. Whatever they don't attend to fades and is replaced. Whatever they look at stays, and the longer they look, the longer it lingers. At the end they get two new artifacts built only from existing images: **their most**, an image they have never seen, chosen as the most like what they kept and the least like what they let go; and **their composite**, a dense collage of real fragments cut from the images they kept. The room accumulates the same two artifacts for everyone, live on `/all`, with a history of both after every 10 sessions.
 
 The course theme is *all images are found*. Nothing in the pipeline generates pixels. Images are selected (CLIP similarity), cut (segmentation into polygons) and arranged (a seeded layout). The composites are clipped from the original files at display time.
 
@@ -174,11 +174,20 @@ The CLIP map (section D) is now part of what everyone sees. At the end of a sess
 3. **Your most** appears beside the circle.
 4. **Cut.** The images behind the composite enlarge, crop to their fragments' grid rectangles (turning grey as they go) and move into place while the rest of the map fades. The finished collage is drawn over them.
 
-The visitor can watch it full screen and save it as a GIF (rendered in the browser with `gifenc`, about 25 seconds and a few MB). The shared results link (`/r/…`) shows the same animation.
+The visitor can watch it full screen and save it as a GIF (rendered in the browser with `gifenc`, about 25 seconds and a few MB). The shared results link (`/r/…`) shows the same animation. The results end with two still images to keep, each with a download link: the visitor's reshuffled map and their collage.
+
+**A written reading.** Above the numbers, the results now say in words what happened, from templates filled with the visitor's data (no generated text):
+- how many images they kept and let fade, and in which categories;
+- which category drew them most and least, and how that compares with everyone;
+- reading or looking: how much of the text they kept against the pictures;
+- their longest look and how many images they rescued;
+- in CLIP's terms, the clusters what they kept gathers around and the cluster they let fade most, using the names CLIP gave the map's clusters.
+
+`/all` gives the same reading for the room, updated live.
 
 ![](figures/23_map_animation.png)
 
-*Figure 23. Six frames of one test session's loop: the map, the reshuffle, the most in the centre, the cut, the arranged pieces, the finished composite.*
+*Figure 23. Six frames of one test session's loop: the map, the reshuffle (kept images in the centre), the most beside it, the cut, the arranged pieces, the finished composite.*
 
 **Before and after.** Figure 25 holds the reshuffle still. On the left is the CLIP map as it is; on the right are the same 1,000 images rearranged for three simulated visitors and for the room.
 
@@ -191,11 +200,15 @@ The visitor can watch it full screen and save it as a GIF (rendered in the brows
 - **Nobody keeps just one thing.** The simulated visitors keep mostly one category but not only that one, so every centre is mixed. Real visitors will be the test.
 - **The room's centre is mixed too.** With 36 visitors almost every image was kept by someone, so the room's map is crowded with large tiles. With real visitors, its centre will show what the room agrees on.
 
-**The room, live.** `/all` now opens with two stages built the same way for everyone together: the room's map reshuffled around the room's most, and the same map cut into the room's composite. They check for new sessions every 20 seconds. When one arrives, both move from where they are to the new arrangement; nothing jumps or reloads. Each stage has a full-screen button, so the two can be projected on the wall during the presentation.
+**The room, live.** `/all` is the collective page; the separate gallery (`/mosts`) is gone. It opens with two stages built the same way for everyone together, and neither is ever still:
+- **The room's map** loops: the CLIP map, reshuffled by what the room looked at longest, the room's most beside it, then back to the map.
+- **The room's composite** loops: the reshuffled map, cut into the room's composite, held, then back.
+
+Every 20 seconds both check for new sessions; when there are some, they move on from where they are to the new arrangement, with no jump or reload. Each stage has a full-screen button, so the two can be projected on the wall during the presentation. Under each stage is its history: the room's map and composite as still images after every 10 sessions, and now, each with a download link.
 
 ![](figures/24_room_live.png)
 
-*Figure 24. The room live on `/all`, with the 36 simulated visitors: the reshuffled map with the room's most in the centre (left) and the room's composite (right).*
+*Figure 24. The room live on `/all`, with the 36 simulated visitors: the reshuffled map with the room's most beside it (left) and the room's composite (right).*
 
 ## K. First data: the team's pilot sessions
 
@@ -235,4 +248,39 @@ This data comes from the `/admin` export of 14 December: 14 sessions by 4 people
 
 **Gaze accuracy in use.** The three gaze sessions measured errors of 104–153 px on tiles of 206–276 px, that is 0.50–0.58 of a tile width. This is just under the 0.6 limit and worse than the 0.3 measured on Yolanda's laptop. Gaze works, but only just, at 3 × 6; bigger tiles (two rows, or a large screen) would give it more room.
 
-**Limits.** This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 34 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers. The real test is visitors on the new settings: 3 × 5, 2 s + 2 s, and batches.
+**Limits.** This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 34 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers. The real test is visitors on the new settings: 2 × 5, 2 s + 2 s, and batches.
+
+
+## L. Can a RankNet predict attention?
+
+The question: could a RankNet, trained on what people kept and what they let fade, predict which images they would have been drawn to, including images they were never shown? And where on the map does predicted attention differ from observed attention?
+
+**Pairs, not labels.** Inside one session, an image that was kept beats an image that faded while both were on the board at the same time, in the same batch (text or visual). Among kept images, one held at least twice as long beats the other. Comparing only images that were on the board together cancels out timing, position and the difference between reading and looking. The 9 pilot sessions with enough data give 7,708 pairs. Each image is its CLIP vector. The score head is the one from our Week 9 RankNet (512 → 128 → 64 → 1), trained so that P(a beats b) = sigmoid(score a − score b); each result is the average of 5 runs. The simulated visitors are never used, because they were made by our own rule and a model would only learn that rule back. Script: `analysis/ranknet.py`.
+
+Three tests, all on data the model did not train on:
+
+- **A. The room → a new visitor.** Train on all sessions but one and predict the pairs of the one left out.
+- **B. One visitor → later in their own session.** Use the first half of a session to predict the pairs in its second half.
+- **C. Images never seen.** Split the images into 5 groups; each image is scored by a model trained without any pair that contains it.
+
+![](figures/26_ranknet_accuracy.png)
+
+*Figure 26. Share of pairs ordered correctly (0.5 = chance); bars are means, dots are sessions. A compares the RankNet with two simple predictors: each category's keep rate, and the CLIP target that picks the Most. B compares the room's RankNet with the visitor's own CLIP target from the first half of their session.*
+
+![](figures/27_ranknet_predicted_vs_observed.png)
+
+*Figure 27. Test C: for the 372 images shown at least twice, the predicted score (from a model that never trained on the image) against how often the image was actually kept.*
+
+![](figures/28_ranknet_cloud.png)
+
+*Figure 28. Observed against predicted attention on the CLIP map. Size: predicted attention (final model, all sessions). Solid: shown and kept; hollow: shown, never kept; grey: never shown. M marks the never-shown images it ranks highest ("missed"), S the images kept at least half the time that it ranks lowest ("surprises").*
+
+**Result: with the pilot data it predicts at chance.**
+
+- **A.** The linear RankNet orders 54 % of a new visitor's pairs correctly and the full RankNet 52 %, against 51 % for the CLIP target and 47 % for category keep rates. Sessions range from 38 % to 64 %.
+- **B.** Within a session, nothing beats chance either: 48 % for the room's RankNet, 50 % for the visitor's own first half, 53 % for both together.
+- **C.** For images it never trained on, the predicted score is unrelated to how often an image was kept (Spearman ρ = −0.02, p = 0.68).
+
+That is a finding, not a failure of the method. 14 sessions by 4 people who built the piece, mostly testing features rather than looking, do not hold a taste that CLIP content can explain. Pairs are also noisy: an image that faded may never have been noticed, not rejected, especially with the mouse.
+
+**What it would take.** The pipeline is ready for real visitors and reruns on a new `/admin` export. If a model beats chance on held-out sessions, Figure 28's "missed" images (what the room would have kept but never saw) and "surprises" (what people kept that CLIP cannot explain) become meaningful, and the same scores could enter the results animation as one more phase, the map re-sorted by predicted attention. Until then, Figure 28 shows the method, not a result, and the list of missed and surprising images (`analysis/figures/29_ranknet_missed_surprises.png`) stays out of the report.

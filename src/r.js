@@ -30,6 +30,10 @@ async function main() {
   const collective = coll?.sessions ? collectiveSurvival(coll) : null;
   renderResults($('#results'), r, { imagesById, tileUrl, collective, name: session.display_name });
 
+  // The written reading: what was kept, what faded, compared with everyone.
+  { const box = document.createElement('div'); box.className = 'summary'; box.hidden = true; $('#results').before(box);
+    import('./summaryText.js').then((T) => T.personalSummary(box, { exposures: exposures, imagesById, collective, dwellThresholdMs: settings.dwellThresholdMs ?? 300, durationMs: r.durationMs })); }
+
   // The Most: the saved result, or (sessions that ended without saving one) computed here for display only.
   let mostView = null;
   const mostReady = (async () => {
@@ -50,7 +54,10 @@ async function main() {
         const el = document.createElement('figure');
         el.hidden = true;
         $('#most').before(el);
-        S.personalStage(el, { kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most, srcFor: (id) => M.imageUrl(all[id] || { file: '' }) });
+        const stills = document.createElement('section');
+        stills.className = 'results'; stills.hidden = true;
+        $('#results').after(stills);
+        S.personalStage(el, { kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most, srcFor: (id) => M.imageUrl(all[id] || { file: '' }), stillsEl: stills });
       }).catch((e) => console.warn('map animation', e));
     } catch (e) { console.warn('most failed', e); }
   })();

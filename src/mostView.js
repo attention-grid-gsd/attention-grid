@@ -1,4 +1,4 @@
-// "The Most" on the page: loads what it needs, computes, renders. Shared by the end screen, /r, /all and /mosts.
+// "The Most" on the page: loads what it needs, computes, renders. Shared by the end screen, /r and /all.
 // Everything here is optional: if a file is missing the section simply isn't shown.
 import { loadImageEmbeddings, loadFragments, loadFragmentVectors, loadFoundManifest } from './embeddings.js';
 import { splitSession, computeMost, DEFAULT_LAMBDA } from './most.js';
@@ -131,14 +131,20 @@ export function renderMost(el, most, imagesById, { labels = {}, showRunnerups = 
 export async function fetchAll(supabase, view, { select = '*', order = [], includeTest = false, pageSize = 1000 } = {}) {
   const out = [];
   if (supabase) {
-    for (let from = 0; ; from += pageSize) {
-      let q = supabase.from(view).select(select);
-      if (!includeTest) q = q.eq('is_test', false);
-      for (const [col, asc] of order) q = q.order(col, { ascending: asc });
-      const { data, error } = await q.range(from, from + pageSize - 1);
-      if (error) throw error;
-      out.push(...data);
-      if (data.length < pageSize) break;
+    try {
+      for (let from = 0; ; from += pageSize) {
+        let q = supabase.from(view).select(select);
+        if (!includeTest) q = q.eq('is_test', false);
+        for (const [col, asc] of order) q = q.order(col, { ascending: asc });
+        const { data, error } = await q.range(from, from + pageSize - 1);
+        if (error) throw error;
+        out.push(...data);
+        if (data.length < pageSize) break;
+      }
+    } catch (e) {
+      // e.g. the migration has not been run yet: carry on with the simulated visitors only
+      console.warn(`${view}: could not read the database (${e.message || e}); using simulated visitors only`);
+      out.length = 0;
     }
   }
   // ?demo=1: add the simulated visitors (never stored), keeping the requested order.
@@ -183,7 +189,7 @@ export async function renderRoomMost(el, { supabase, images, includeTest, lambda
       });
       const p = document.createElement('p');
       p.className = 'small muted';
-      p.innerHTML = `Updated ${new Date().toLocaleTimeString()} · <button type="button" class="link">refresh</button> · <a href="/mosts${includeTest ? '?test=1' : ''}">every personal most, and the room over time →</a>`;
+      p.innerHTML = `Updated ${new Date().toLocaleTimeString()} · <button type="button" class="link">refresh</button>`;
       p.querySelector('button').onclick = draw;
       el.append(p);
     } catch (e) {

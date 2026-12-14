@@ -186,9 +186,10 @@ export class Stage {
     this.canvas.width = Math.max(1, Math.round(this.W * dpr)); this.canvas.height = Math.max(1, Math.round(this.H * dpr));
   }
 
-  // seq: [{pose, dur, hold}] (the first dur is ignored). loop: start again after the last hold.
-  play(seq, { loop = false } = {}) {
-    this.seq = seq; this.loop = loop; this.t0 = performance.now();
+  // seq: [{pose, dur, hold}] (the first dur is ignored). loop: after the last hold, start again at
+  // seq[loopFrom] (its pose must equal the last pose, so the wrap is seamless).
+  play(seq, { loop = false, loopFrom = 0 } = {}) {
+    this.seq = seq; this.loop = loop; this.loopFrom = loopFrom; this.t0 = performance.now();
     if (!this.running) { this.running = true; requestAnimationFrame(() => this.tick()); }
   }
 
@@ -198,7 +199,13 @@ export class Stage {
 
   frameAt(t) {
     const seq = this.seq;
-    if (this.loop) t %= this.duration();
+    if (this.loop) {
+      const T = this.duration();
+      let tk = 0;                               // when seq[loopFrom]'s hold begins
+      for (let i = 0; i < this.loopFrom; i++) tk += (i ? seq[i].dur : 0) + seq[i].hold;
+      if (this.loopFrom) tk += seq[this.loopFrom].dur;
+      if (t > T) t = tk + ((t - tk) % Math.max(1e-3, T - tk));
+    }
     let acc = 0;
     for (let i = 0; i < seq.length; i++) {
       if (i) {
@@ -292,6 +299,37 @@ export class Stage {
   }
 }
 
+// Full-size tiles for the given images, so a still drawn now shows them sharp (not from the 64 px atlas).
+export async function preloadHires(ids, srcFor) {
+  await Promise.all([...ids].map(async (id) => {
+    if (!hires.get(id)) hires.set(id, await loadImage(srcFor(id)));
+  }));
+}
+
+// One pose as a still picture: a canvas `size` px square (white, no captions).
+export function drawStill(A, pose, { size = 720, srcFor = null } = {}) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const st = Object.create(Stage.prototype);
+  Object.assign(st, { A, title: '', srcFor });
+  st.draw({ ...still(pose), caption: '' }, c.getContext('2d'), size, size, 1);
+  return c;
+}
+
+// A still as a <figure> with a caption and a download link.
+export function stillFigure(canvas, caption, filename) {
+  const f = document.createElement('figure');
+  f.className = 'still';
+  const img = new Image();
+  img.src = canvas.toDataURL('image/png');
+  img.alt = caption;
+  f.append(img);
+  const cap = document.createElement('figcaption');
+  cap.innerHTML = `${caption}${filename ? ` · <a href="${img.src}" download="${filename}">download</a>` : ''}`;
+  f.append(cap);
+  return f;
+}
+
 // A figure with the canvas, a caption line and the buttons (full screen, optional GIF).
 export function stageFrame(el, { gif = false, label = '' } = {}) {
   el.classList.add('stage');
@@ -307,7 +345,7 @@ export function stageFrame(el, { gif = false, label = '' } = {}) {
 
 // Loops: map → reshuffled by what they kept → their most → cut into their composite → back.
 // kept: [{id, w}], letGo: ids, shown: ids, most: {most_image_id, most_composite}. Never throws.
-export async function personalStage(el, { kept, letGo, shown, most, srcFor, title = 'Your map' }) {
+export async function personalStage(el, { kept, letGo, shown, most, srcFor, title = 'Your map', stillsEl = null }) {
   try {
     const [A, emb] = await Promise.all([loadAtlas(), loadImageEmbeddings()]);
     if (!A || !emb || !most) return null;
@@ -327,6 +365,17 @@ export async function personalStage(el, { kept, letGo, shown, most, srcFor, titl
     }
     seq.push({ pose: map, dur: 1.6, hold: 0 });
     stage.play(seq, { loop: true });
+    // At the end of the results: your map and your collage as still images.
+    if (stillsEl) {
+      await preloadHires(kept.slice(0, 40).map((k) => k.id), srcFor);
+      stillsEl.innerHTML = '<h2>Your map and your collage</h2><p class="muted">Where everything ended up: what you kept in the centre, ringed by the images most like it; and the collage cut from what you kept.</p>';
+      const row = document.createElement('div');
+      row.className = 'stills';
+      row.append(stillFigure(drawStill(A, sh, { size: 1080, srcFor }), 'your map', 'my-map.png'));
+      if (col) row.append(stillFigure(col.canvas, 'your collage', 'my-collage.png'));
+      stillsEl.append(row);
+      stillsEl.hidden = false;
+    }
     if (gifButton) {
       gifButton.onclick = async () => {
         const label = gifButton.textContent;
