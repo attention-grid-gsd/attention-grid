@@ -1,10 +1,10 @@
 # Art Is All You Need · build report
 
-*Group MYALY · Quantitative Aesthetics · Fall 2026 · draft of 13 December 2026*
+*Group MYALY · Quantitative Aesthetics · Fall 2026 · draft of 14 December 2026*
 
-This is part one of the report: what we built and what the pipeline does with images. It covers the platform, the image pool, CLIP embeddings, the text and visual zones, segmentation, "The Most" and gaze tracking. Part two, the analysis of visitors' attention, follows once the session data is exported (section I lists what it will show).
+This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I). Section J is a first look at attention data from the team's pilot sessions.
 
-Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17 use **simulated** visitors, run through the site's own code, because real sessions with the new features don't exist yet.
+Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17 use **simulated** visitors, run through the site's own code, because no real sessions have used the new features yet.
 
 ## A. The piece
 
@@ -89,11 +89,20 @@ To build a composite from what someone looked at, we needed parts of images rath
 
 ![](figures/13_fragment_stats.png)
 
+*Figure 13. Fragments per tile and fragment size, by category.*
+
 ![](figures/14_fragment_mosaic.png)
 
 *Figure 14. A map of fragments: a random sample, placed by t-SNE on their own CLIP vectors and quantized to a grid. Fragments group by what they are (faces, figures, text blocks, products, foliage) across categories: a hand from an ad can sit beside a hand from a painting.*
 
-SEGMENT_OBSERVATIONS
+SAM gave 4,518 fragments from 936 of the 1,000 tiles (4.5 per tile). The categories split clearly:
+
+- **Ads** give the most (5.7 per tile; 69 tiles hit the cap of 8). They are built from separate objects (a product, a logo, a face, a price), which is exactly what SAM looks for.
+- **News** pages (4.8) break into their own parts: masthead, headline, a column of text, a photo. The fragments are a found cut-up of the page.
+- **Modern art** (4.6) splits into colour fields and brushwork.
+- **Historic art** gives the fewest (3.1), and 37 of the 64 tiles with no fragment at all are historic. Engravings and drawings on paper are mostly flat paper with fine lines; the filters drop the paper, and SAM rarely finds the lines as objects.
+
+Most fragments are small: the majority cover under 6 % of the tile. Composites are therefore built from many small pieces plus a few large ones.
 
 ## G. The Most
 
@@ -115,7 +124,9 @@ SEGMENT_OBSERVATIONS
 
 *Figure 17. One simulated visitor, λ from 0 (only what was kept counts) to 1 (what was let go pushes away as strongly).*
 
-MOST_OBSERVATIONS
+- **The composites look like what was kept.** The ad visitor's composite is products and logos, the news visitor's is headlines and columns, the historic-art visitor's is engraved figures. The found most comes from outside the grid, yet it usually stays in the same category.
+- **"Let everything go"** has no kept images, so it has no fragments of its own. The site switches to *let go* mode and builds the composite from what was let go; its found most is an ad.
+- **λ barely matters here.** For "kept art, let the feed go" the found most is the same image from λ = 0 to 1; only its score falls (0.90 → 0.36). When kept and let-go images are already far apart in CLIP space, subtracting the let-go images changes the score, not the winner. λ matters more for visitors who keep a mix.
 
 ## H. Gaze tracking
 
@@ -137,11 +148,49 @@ One finding changed our plan. The tiles are square and sized to fit the window, 
 | Grace before an unseen image fades | 1 s | 2 s | time to glance |
 | Fade | 1 s | 2 s | time to rescue an image |
 | Session length | end after 60 s, auto-end at 5 min | "Keep going?" every 45 s; no answer in 15 s ends it; 5 min cap | short default visits, opt-in to longer ones |
-| Zones | none | text left (2 columns), visual right | comparable dwell; per-zone gaze accuracy |
+| Zones | none | batches: a whole board of visual images, then a whole board of text images | compare reading and looking without splitting the grid |
 | The Most | none | λ = 0.5 | |
 
 ![](figures/02_tile_timing.png)
 
-Sessions store the settings they ran with, so sessions from before and after the change can be separated in the analysis. The zones also change the mix: on a 3 × 5 grid with 2 text columns, 40 % of slots show text images, against about 30 % (news, text-heavy ads and a few artworks) under the old random mix.
+Sessions store the settings they ran with, so sessions from before and after the change can be separated in the analysis. Batches also change the mix: about half of all new images are text, against about 30 % under the old random mix.
 
-**Planned for part two (needs the session data export):** survival and dwell by category, by zone and by input (mouse vs gaze); time to first attention; rescues; scanpaths (switches per minute, jump length, centre and reading-order bias); learning within a session (first vs last third); before vs after the settings change; how often visitors choose "keep going"; and the room's most over time.
+## J. First data: the team's pilot sessions
+
+This data comes from the `/admin` export of 14 December: 14 sessions by 4 people on the team (P1–P4), with 2,705 images shown and 1,468 attention events. All are pilot sessions, most marked as tests. **All of them ran on the old 3 × 6 grid without batches**, so they show how the piece behaves, not how the new settings do. Names are in the export and are left out here. The numbers come from `analysis/session_data.py`.
+
+![](figures/19_sessions.png)
+
+*Figure 19. Every session: how long it ran, how many images it showed, and the share of them that were kept (looked at for at least 300 ms). Diamonds are gaze; hollow markers are sessions that were never ended (the tab was closed).*
+
+**Sessions.** 8 of 14 sessions ended properly: 6 by the visitor, 1 at the 5-minute cap and 1 after the visitor stopped interacting. The other 6 were short tests whose tab was closed. The comparisons below use the 10 sessions that showed at least 90 images (S1–S10: 7 mouse, 3 gaze).
+
+**The new timing is visible in the data.** An image nobody looks at stayed on the board 2.3 s in S1 and S2 (1 s grace + 1 s fade) and 4.3 s from S3 on (2 s + 2 s). The data shows exactly the setting each session ran with (Figure 22).
+
+![](figures/20_kept_by_category.png)
+
+*Figure 20. Left: the share of shown images that were kept, by category and input (the numbers in the bars are images shown). Right: median dwell on kept images.*
+
+**Mouse vs gaze.** Gaze keeps more images (16 % of those shown, against 10 % with the mouse) and holds them longer (median look 0.49 s against 0.20 s). With a mouse the cursor rests on one tile and crosses others in one or two frames (the spikes at 17 and 33 ms in Figure 21). The eyes are always on something, and the gaze point is smoothed, so every look lasts longer.
+
+**Categories.** With the mouse, art was kept more often than news and ads (12 % against 8 %), and kept ads were held shortest (0.41 s median against about 0.65 s). With gaze the order flips: ads were kept most (22 %). That rests on 3 gaze sessions, so it is a question for the real sessions, not a finding. The text images (news and text-heavy ads) were kept less than visual ones with the mouse (7.6 % against 10.7 %) but about the same with gaze (15.7 % against 16.5 %).
+
+![](figures/21_looks_and_switching.png)
+
+*Figure 21. Left: how long each look at a single tile lasted (log scale). The dashed line is the 300 ms needed to keep an image. Right: per session, how often attention moved to a new tile against the share kept.*
+
+**Restless viewing keeps more.** Sessions where attention moved more often kept more images. To keep an image you have to go to it, so a still cursor lets the whole board fade. S5 is the exception: it moved very often (206 changes a minute) without keeping proportionally more, which looks like sweeping the mouse across the grid.
+
+**Rescues.** Images are often saved only once they start to fade. 7.5 % of all images shown were looked at while fading, and **53 % of kept images were rescues**. The fade works as a call for attention, which is the point of the piece.
+
+**First look.** A kept image was first looked at a median of 1.3 s (mouse) or 1.6 s (gaze) after it appeared, well inside the new 2 s grace.
+
+**Within a session.** In 7 of 10 sessions, fewer images were kept in the last third than in the first: S8, for example, fell from 25 % to 3 %. Visitors seem to settle on what they already hold and let new images go. Kept images stay on the board, so attention also has fewer new tiles to go to.
+
+![](figures/22_time_on_board.png)
+
+*Figure 22. How long images stayed on the board. Images nobody looked at form two sharp peaks: 2.3 s under the old timing and 4.3 s under the new. Kept images stay much longer (the last bar collects everything over 40 s).*
+
+**Gaze accuracy in use.** The three gaze sessions measured errors of 104–153 px on tiles of 206–276 px, that is 0.50–0.58 of a tile width. This is just under the 0.6 limit and worse than the 0.3 measured on Yolanda's laptop. Gaze works, but only just, at 3 × 6; bigger tiles (two rows, or a large screen) would give it more room.
+
+**Limits.** This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 34 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers. The real test is visitors on the new settings: 3 × 5, 2 s + 2 s, and batches.

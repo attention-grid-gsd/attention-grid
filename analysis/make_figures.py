@@ -597,12 +597,12 @@ def fig15(d):
     dr = ImageDraw.Draw(im)
     dr.text((10, 8), f"SIMULATED VISITOR · \"{p['name']}\" · {len(p['kept'])} kept, {p['n_let_go']} let go".upper(), fill="black")
     dr.text((10, 34), "KEPT (dwell)", fill="black")
-    for j, k in enumerate(p["kept"][:12]):
+    for j, k in enumerate(p["kept"][:6]):
         im.paste(d.img(k["id"], S), (10 + j * (S + 4), 54))
         dr.text((10 + j * (S + 4), 54 + S + 2), f"{k['w'] / 1000:.1f} s", fill=(110, 110, 110))
     y2 = 54 + S + 30
-    dr.text((10, y2), "LET GO (a sample)", fill="black")
-    dr.text((10, y2 + 20), "v = normalize(k − 0.5 · l) · k = dwell-weighted mean of kept · l = mean of let go", fill=(110, 110, 110))
+    dr.text((10, y2), "THE TARGET", fill="black")
+    dr.text((10, y2 + 20), "v = normalize(k - 0.5 · l) · k = dwell-weighted mean of kept · l = mean of let go", fill=(110, 110, 110))
     y3 = y2 + 60
     dr.text((10, y3), "FOUND MOST + RUNNER-UPS (from the found pool, never shown)", fill="black")
     big = 300
@@ -652,10 +652,10 @@ def fig17(d):
     sw = d.sim["lambda_sweep"]
     im = Image.new("RGB", (len(sw) * (S + 10) + 10, S + 70), "white")
     dr = ImageDraw.Draw(im)
-    dr.text((10, 6), f"FOUND MOST AS λ GROWS · \"{sw[0]['persona']}\"".upper(), fill="black")
+    dr.text((10, 6), f"FOUND MOST AS LAMBDA GROWS · \"{sw[0]['persona']}\"".upper(), fill="black")
     for j, s in enumerate(sw):
         im.paste(d.img(s["most_image_id"], S), (10 + j * (S + 10), 28))
-        dr.text((10 + j * (S + 10), 28 + S + 4), f"λ = {s['lambda']} · cos {s['most_score']:.3f}", fill=(80, 80, 80))
+        dr.text((10 + j * (S + 10), 28 + S + 4), f"lambda = {s['lambda']} · cos {s['most_score']:.3f}", fill=(80, 80, 80))
     save_pil(im, "17_lambda_sweep.png")
 
 

@@ -8,3 +8,6 @@ public/mediapipe
 scripts/segments/checkpoints/
 analysis/out/
 __pycache__/
+
+# raw session exports (contain first names); never commit
+analysis/data/
