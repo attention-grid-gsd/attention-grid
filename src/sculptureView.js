@@ -1,110 +1,180 @@
-
+import {pose,collage} from './assemblage.js';
+import {architecture} from './architecture.js';
 import * as T from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { STLExporter } from 'three/addons/exporters/STLExporter.js';
-import { sculpture } from './sculpture.js';
+import {STLExporter} from 'three/addons/exporters/STLExporter.js';
+import {loadFragments} from './embeddings.js';
+import {imageUrl} from './mostView.js';
+import {gallery} from './gallery.js';
+import {volumeFactory} from './volume.js';
 
-function describe(l,rank){
-  const c=document.createElement('canvas');c.width=c.height=32;
-  const g=c.getContext('2d'), w=l.img.naturalWidth,h=l.img.naturalHeight;
-  g.filter='hue-rotate('+l.hue+'deg) saturate('+l.saturation+'%) brightness('+l.brightness+'%)';
-  g.drawImage(l.img,w*(100-l.width)*l.focusX/10000,h*(100-l.height)*l.focusY/10000,w*l.width/100,h*l.height/100,0,0,32,32);
-  const data=g.getImageData(0,0,32,32).data;
-  const rgb=[0,0,0];let mass=0;
-  for(let i=0;i<data.length;i+=4){
-    if(l.mask==='Ellipse' && Math.hypot((i/4)%32-15.5,Math.floor(i/128)-15.5)>16)continue;
-    const [r,g,b]=data.subarray(i,i+3);
-    const weight=1+Math.pow((Math.max(r,g,b)-Math.min(r,g,b))/45,2);
-    for(let k=0;k<3;k++)rgb[k]+=data[i+k]*weight;
-    mass+=weight;
-  }
-  const color=new T.Color().setRGB(...rgb.map(v=>v/mass/255),T.SRGBColorSpace);
-  const light=rgb.reduce((a,b)=>a+b)/(mass*765);
-  const size=l.size/50*Math.sqrt(l.width*l.height)/100;
-  return {z:.14+.72*(1-l.y/125),angle:(l.x/100-.5)*Math.PI*1.6-1.25+l.angle*Math.PI/180,
-    weight:Math.min(2,size)*l.opacity/100*(rank<0?1:1+1/(1+rank*.35)),light,
-    rgb:color.toArray(),hex:'#'+color.getHexString(),rank};
+const el=id=>document.getElementById(id);
+const finishes=[[0xe2dcd7,1,.135],[0xf9e9d9,.09,.38],[0xdf8c60,.93,.19],[0x302b31,.72,.22],[0xffffff,.05,.47]];
+function save(blob,name){
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name==='png'?'attention-sculpture.png':'attention-sculpture.'+name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
+export async function buildPreview(host,layers,ranked,assets){
+ const [frags,[all]]=await Promise.all([loadFragments().catch(()=>null),assets().catch(()=>[{}])]);
+ const pool=[...ranked,...Object.values(all).filter(i=>frags?.byImage.has(i.id)),...Object.values(all).filter(i=>!frags?.byImage.has(i.id)&&!ranked.some(r=>r.id===i.id))];
+ const view=gallery(host),volume=volumeFactory(),parts=[];
+ let index=0,page=0,alive=true;
+ const trace=el('trace'),ctx=trace.getContext('2d');
+ const tip=t=>el('tip').textContent=t||'Drag on the image to trace your own object.';
+ const current=()=>parts[index];
+ const abstract=()=>el('composition').selectedIndex===0;
+ const visible=p=>abstract()?p.art:p.mesh;
+ const snapshot=p=>Object.fromEntries(['x','y','z','size','turn','roll'].map(key=>[key,p[key]]));
+ function finish(p){
+   const style=p.mesh.geometry.userData.style;
+   const [color,metalness,roughness]=p.finish?finishes[p.finish-1]:[0xffffff,style.metalness,style.roughness];
+   p.mesh.material.dispose();
+   p.mesh.material=new T.MeshStandardMaterial({color,metalness,roughness,vertexColors:!p.finish,map:p.finish===5?p.texture:null});if(p.art)collage(p,p.slot);
+ }
+ function source(p,item,img){
+   const polys=(frags?.byImage.get(item.id)||[]).slice().sort((a,b)=>b.area-a.area).map(f=>f.poly);
+   const options=[...polys,null];
+   let geo,choice=0;
+   for(;choice<options.length;choice++){
+     try{geo=volume(img,options[choice]);break}catch(error){if(!options[choice])throw error}
+   }
+   if(!geo)throw Error('No usable outline');
+   p.mesh.geometry.dispose();p.mesh.geometry=geo;p.texture?.dispose();
+   const texture=new T.Texture(img);texture.colorSpace=T.SRGBColorSpace;texture.needsUpdate=true;
+   Object.assign(p,{item,img,texture,options,choice});finish(p);
+ }
+ function position(p){
+   p.mesh.position.set(p.x,p.y,p.z);p.mesh.scale.setScalar(p.size);
+   p.mesh.rotation.set(0,p.turn*Math.PI/180,p.roll*Math.PI/180);
+   p.art.position.copy(p.mesh.position);p.art.scale.copy(p.mesh.scale);p.art.rotation.copy(p.mesh.rotation);
+   p.art.visible=abstract();p.mesh.visible=!abstract();
+ }
+ try{
+   layers.forEach(({item,img},i)=>{
+     const t=layers.length===1?.5:i/(layers.length-1),angle=i*2.4;
+     const mesh=new T.Mesh();mesh.castShadow=mesh.receiveShadow=true;
+     const size=layers.length===1?2.32:Math.min(1.58,2.98/Math.sqrt(layers.length))*(i%3===1?1.15:.91);
+     const p={mesh,size,x:Math.sin(angle)*.67,y:(t-.5)*(5.44-size*1.8),z:Math.cos(angle)*.49,turn:Math.sin(angle)*38,roll:Math.cos(angle)*19,finish:0};
+     source(p,item,img);
+     const style=p.mesh.geometry.userData.style;
+     if(layers.length>1){
+       p.x=(i%2?1:-1)*(.42+style.detail*.62);
+       p.roll*=1-style.angular;p.turn*=1-style.angular*.65;
+       const floors=Math.min(4,Math.ceil(layers.length/2));
+       const floor=Math.ceil((i+1)*floors/layers.length)-1;
+       const slot=i-Math.floor(floor*layers.length/floors);
+       const count=Math.floor((floor+1)*layers.length/floors)-Math.floor(floor*layers.length/floors);
+       const pitch=5.65/floors;
+       p.y=-2.83+pitch*(floor+.5)+slot*.025;
+       p.x=(slot-(count-1)/2)*(count===3?.93:1.33);
+       p.z=.13+Math.cos(angle)*.23;
+       p.size=Math.min(p.size*(.85+style.mean*.23),pitch*.43,count===3?.54:.86);
+     }
+     p.art=new T.Group();p.slot=i;p.form=0;
+     p.layouts=[pose(i,layers.length),snapshot(p)];
+     Object.assign(p,p.layouts[el('composition').selectedIndex]);
+     collage(p,i);position(p);parts.push(p);view.scene.add(mesh,p.art);
+   });
+ }catch(e){view.dispose();throw e}
+ const disposeStructure=architecture(view,parts); const sliders=[];
+ el('adjust').replaceChildren();
+ for(const [key,title,min,max,step] of [['size','Size',.1,3,.01],['x','Horizontal',-3,3,.01],['y','Height',-3,3,.01],['z','Depth',-2,2,.01],['turn','Turn',-180,180,1],['roll','Tilt',-180,180,1]]){
+   const label=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');
+   Object.assign(input,{type:'range',min,max,step});input.setAttribute('aria-label',title);
+   label.append(title,input,out);el('adjust').append(label);
+   const sync=()=>{input.value=current()[key];out.value=step===1?input.value+'°':Number(input.value).toFixed(2)};
+   sliders.push(sync);
+   input.oninput=()=>{const p=current();p[key]=+input.value;position(p);view.connect(parts);sync();view.draw()};
+ }
+ function coords(){
+   const {img}=current(),s=Math.min(460/img.naturalWidth,310/img.naturalHeight);
+   const w=img.naturalWidth*s,h=img.naturalHeight*s;
+   return [(460-w)/2,(310-h)/2,w,h];
+ }
+ function paint(poly=current().options[current().choice]){
+   const [x,y,w,h]=coords();
+   ctx.clearRect(0,0,460,310);ctx.drawImage(current().img,x,y,w,h);
+   if(!poly)return;
+   ctx.beginPath();for(const [u,v] of poly)ctx.lineTo(x+w*u,y+h*v);
+   ctx.closePath();ctx.fillStyle='#ffdc6044';ctx.strokeStyle='#fff27a';ctx.lineWidth=3;ctx.fill();ctx.stroke();
+ }
+ function apply(choice,poly){
+   const p=current();
+   try{
+     const geo=volume(p.img,poly);p.mesh.geometry.dispose();p.mesh.geometry=geo;
+     p.options[choice]=poly;p.choice=choice;finish(p);select(index);
+   }catch{paint();el('fragment').selectedIndex=p.choice;tip('Try a larger, wider outline.')}
+ }
+ let path;
+ function point(e){
+   const r=trace.getBoundingClientRect(),[x,y,w,h]=coords(),clamp=v=>Math.min(1,Math.max(0,v));
+   return [clamp(((e.clientX-r.left)*460/r.width-x)/w),clamp(((e.clientY-r.top)*310/r.height-y)/h)];
+ }
+ trace.onpointerdown=e=>{trace.setPointerCapture(e.pointerId);path=[point(e)]};
+ trace.onpointermove=e=>{if(path){path.push(point(e));paint(path)}};
+ trace.onpointercancel=()=>{path=null;paint()};
+ trace.onpointerup=()=>{
+   if(path?.length>4)apply(current().options.indexOf(null)+1,path);
+   else paint();path=null;
+ };
+ el('fragment').onchange=e=>{const i=e.target.selectedIndex;apply(i,current().options[i])};
+ el('metal').onchange=e=>{current().finish=e.target.selectedIndex;finish(current());select(index)};
+ el('frame').checked=!abstract();view.frame.visible=!abstract();el('frame').onchange=e=>{view.frame.visible=e.target.checked;view.draw()};
 
-export function buildPreview(host,raster,layers,ranked,personal){
-  const el=id=>document.getElementById(id);
-  const features=layers.filter(l=>l.opacity>0).map(l=>describe(l,ranked.findIndex(r=>r.id===l.item.id)));
-  const source=features.some(f=>f.rank>=0)?(personal?'Personal RankNet':'Simulated RankNet'):'Manual selection';
-  el('origin').textContent=source+' · '+features.length+' visible layers';
-  el('palette-strip').replaceChildren(...features.map(f=>{
-    const s=document.createElement('span');s.style.background=f.hex;s.style.flexGrow=f.weight;return s;
-  }));
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,1,1200);
-  camera.up.set(0,0,1);
-  camera.position.set(78,-235,119);
-  const material=new T.MeshStandardMaterial({roughness:.68});
-  const mesh=new T.Mesh(new T.BufferGeometry(),material);
-  const sun=new T.DirectionalLight(0xfff6e4,2.65),rim=new T.DirectionalLight(0xe4edff,2.5);
-  sun.position.set(-95,-88,120);rim.position.set(50,75,80);
-  scene.add(mesh,sun,rim,new T.HemisphereLight(0xffffff,0xb3a898,1.45));
-  const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=128;
-  const ctx=shadowCanvas.getContext('2d'),grad=ctx.createRadialGradient(64,64,0,64,64,64);
-  grad.addColorStop(0,'#0008');grad.addColorStop(1,'#0000');ctx.fillStyle=grad;ctx.fillRect(0,0,128,128);
-  const texture=new T.CanvasTexture(shadowCanvas);
-  const shadow=new T.Mesh(new T.PlaneGeometry(115,95),new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}));
-  shadow.position.z=-.1;scene.add(shadow);
-  let renderer,controls,observer,frame;
-  const draw=()=>renderer?.render(scene,camera);
-  try {
-    const canvas=document.createElement('canvas');
-    const context=canvas.getContext('webgl2',{antialias:true});
-    if(!context)throw Error('No WebGL');
-    renderer=new T.WebGLRenderer({canvas,context});
-    renderer.setClearColor(0xe9e9e7);
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-    host.replaceChildren(canvas);
-    controls=new OrbitControls(camera,canvas);
-    controls.target.set(0,0,60);controls.enablePan=false;
-    controls.minDistance=100;controls.maxDistance=600;controls.update();
-    controls.addEventListener('change',draw);
-    observer=new ResizeObserver(()=>{
-      const {clientWidth:x,clientHeight:y}=host;
-      if(!x||!y)return;
-      camera.aspect=x/y;
-      camera.fov=Math.max(35,2*Math.atan(.24/camera.aspect)*180/Math.PI);
-      camera.updateProjectionMatrix();renderer.setSize(x,y,false);draw();
-    });
-    observer.observe(host);
-  } catch {
-    host.replaceChildren(raster);
-    el('notice').textContent='WebGL unavailable. Showing the source poster. STL export is still available.';
-  }
-
-  function rebuild(){
-    frame=null;
-    const finish=el('finish').value;
-    material.vertexColors=finish==='Image colours';
-    material.color.set(finish==='Bronze'?0xbd7944:finish==='Porcelain'?0xfff4e2:0xffffff);
-    material.metalness=finish==='Bronze'?.45:0;
-    material.needsUpdate=true;
-    mesh.geometry.dispose();
-    mesh.geometry=sculpture(features,+el('turn').value,+el('strength').value);
-    const size=mesh.geometry.boundingBox.getSize(new T.Vector3());
-    el('dimensions').textContent=size.toArray().map(v=>+v.toFixed(1)).join(' × ')+' mm';
-    draw();
-  }
-  function update(){
-    el('turn-value').value=el('turn').value+'°';
-    el('strength-value').value=el('strength').value+'%';
-    if(frame==null)frame=requestAnimationFrame(rebuild);
-  }
-  update();
-  return {update,download(){
-    if(frame!=null){cancelAnimationFrame(frame);rebuild();}
-    const binary=new STLExporter().parse(mesh,{binary:true});
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([binary],{type:'model/stl'}));
-    a.download='attention-sculpture-120mm.stl';a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-  },dispose(){
-    cancelAnimationFrame(frame);controls?.dispose();observer?.disconnect();renderer?.dispose();
-    shadow.geometry.dispose();shadow.material.dispose();texture.dispose();
-    mesh.geometry.dispose();material.dispose();host.replaceChildren();
-  }};
+ function thumb(box,item,title,click){
+   const b=document.createElement('button'),img=new Image();
+   img.src=imageUrl(item);img.alt=title+(item.title||item.id);b.title=img.alt;b.append(img);b.onclick=click;el(box).append(b);return b;
+ }
+ function swaps(){
+   el('swaps').replaceChildren();
+   const list=pool.filter(i=>!parts.some(p=>p.item.id===i.id));
+   if(page>=list.length)page=0;
+   el('swap-label').textContent=ranked.includes(list[page])?'Replace · RankNet picks':'Replace · Image library';
+   for(const item of list.slice(page,page+6)){
+     thumb('swaps',item,'Replace with ',async()=>{
+       const p=current(),img=new Image();img.src=imageUrl(item);p.pending=img;
+       try{
+         await img.decode();if(!alive||p.pending!==img||current()!==p)return;
+         source(p,item,img);select(index);
+       }catch{tip('Could not build this piece. Try another image.')}
+     });
+   }
+ }
+ el('more-picks').onclick=()=>{page+=6;swaps()};
+ function select(i){
+   index=i;view.connect(parts);const p=current();tip();paint();sliders.forEach(sync=>sync());
+   el('parts').replaceChildren();
+   parts.forEach((q,j)=>thumb('parts',q.item,'Piece '+(j+1)+' · ',()=>select(j)).setAttribute('aria-pressed',String(i===j)));
+   el('metal').selectedIndex=p.finish;
+   el('form').selectedIndex=p.form;
+   el('building').hidden=abstract();el('form-row').hidden=!abstract();
+   const style=p.mesh.geometry.userData.style;
+   el('surface').textContent=abstract()&&!p.finish?'Photo cutout · sampled palette':p.finish?'Manual finish · choose From image to restore':'Auto · '+style.name+' · #'+style.base.getHexString()+' / #'+style.accent.getHexString();
+   el('fragment').replaceChildren(...p.options.map((poly,k)=>new Option(!poly?'Light regions':k>p.options.indexOf(null)?'Your outline':'Object '+(k+1))));
+   el('fragment').selectedIndex=p.choice;swaps();view.draw();
+ }
+ let down;
+ view.canvas.onpointerdown=e=>down=[e.clientX,e.clientY];
+ view.canvas.onpointerup=e=>{
+   if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
+   const r=view.canvas.getBoundingClientRect(),ray=new T.Raycaster();
+   ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},view.camera);
+   const hit=ray.intersectObjects(parts.map(visible),true)[0];
+   if(hit)select(parts.findIndex(p=>visible(p)===hit.object||p.art===hit.object.parent));
+ };
+ el('form').onchange=e=>{const p=current();p.form=e.target.selectedIndex;collage(p,p.slot);select(index)};
+ el('composition').onchange=e=>{
+   const mode=e.target.selectedIndex;
+   for(const p of parts){p.layouts[1-mode]=snapshot(p);Object.assign(p,p.layouts[mode]);position(p)}
+   el('frame').checked=view.frame.visible=!abstract();select(index);
+ };
+ select(0);
+ el('stl').onclick=()=>{
+   const obj=visible(current()).clone();obj.position.set(0,0,0);obj.scale.multiplyScalar(30);obj.updateMatrixWorld();
+   save(new Blob([new STLExporter().parse(obj,{binary:true})]),'stl');
+ };
+ return {png(){view.exportPNG(blob=>save(blob,'png'))},dispose(){
+   alive=false;el('form').onchange=el('composition').onchange=null;disposeStructure();view.dispose();parts.forEach(p=>p.texture.dispose());
+   for(const id of ['trace','frame','metal','fragment','more-picks','stl']){const node=el(id);node.replaceWith(node.cloneNode(true))}
+   for(const id of ['adjust','parts','swaps'])el(id).replaceChildren();
+ }};
 }
-

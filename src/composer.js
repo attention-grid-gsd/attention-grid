@@ -194,6 +194,7 @@ poster.onpointermove = e => {
 };
 poster.onlostpointercapture = () => { drag = null; };
 el('png').onclick = () => {
+  if(model) return model.png();
   const out = poster.cloneNode();
   render(out,false);
   out.toBlob(blob => {
@@ -284,7 +285,7 @@ if(personal) {
 
 let model;
 function exitModel() {
-  model?.dispose(); model=null;
+  model?.dispose(); model=null; el('poster-title').textContent='My poster';
   el('model').hidden=el('print-options').hidden=true;
   poster.hidden=el('edits').hidden=false;
   el('sculpture').textContent='Sculpture';
@@ -298,17 +299,12 @@ el('sculpture').onclick=async()=>{
   try {
     const {buildPreview}=await import('./sculptureView.js');
     if(!dialog.open) return;
-    const raster=document.createElement('canvas');
-    raster.width=201;raster.height=251;
-    render(raster,false);
     el('model').hidden=el('print-options').hidden=false;
     dialog.scrollTop=0; el('print-options').parentElement.scrollTop=0;
     poster.hidden=el('edits').hidden=true;
     el('sculpture').textContent='Edit poster';
-    model=buildPreview(el('model'),raster,layers,ranked,personal);
+    el('poster-title').textContent='Attention Sculpture'; model=await buildPreview(el('model'),layers,ranked,assets); if(!dialog.open) return exitModel();
     el('stl').disabled=false;
   } catch(e) { exitModel();el('notice').textContent='Sculpture failed to load. Try again.';console.warn(e); }
   finally {el('sculpture').disabled=false;}
 };
-for(const id of ['turn','strength','finish']) el(id).oninput=()=>model?.update();
-el('stl').onclick=()=>model?.download();

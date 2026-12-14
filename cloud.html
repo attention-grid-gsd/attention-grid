@@ -56,19 +56,28 @@
           </div>
           <div id="print-options" hidden>
             <strong>Attention Sculpture</strong>
-            <small id="origin"></small>
-            <div id="palette-strip"></div>
-            <p>Each image shapes a fold. Its position sets the height and direction. Larger images and higher-ranked picks push farther out.</p>
-            <label>Twist <output id="turn-value"></output></label>
-            <input aria-label="Twist" id="turn" type="range" min="-180" max="180" step="5" value="95">
-            <label>Fold strength <output id="strength-value"></output></label>
-            <input aria-label="Fold strength" id="strength" type="range" min="0" max="100" value="75">
-            <label>Finish <select id="finish"><option>Image colours</option><option>Porcelain</option><option>Bronze</option></select></label>
-            <small>Drag to rotate · Scroll to zoom</small>
-            <strong id="dimensions"></strong>
-            <button id="stl" disabled>Download STL ↓</button>
-            <small>STL stores shape only. Import in millimetres with the flat base down. Check overhangs and supports in your slicer.</small>
-          </div>
+            <small>Click a piece to edit · Drag to orbit · Scroll to zoom</small>
+            <label>Composition <select id="composition"><option>Cubist collage</option><option>Architecture</option></select></label>
+            <div id="parts"></div>
+            <label id="form-row">Piece <select id="form"><option>Automatic</option><option>Cutout</option><option>Folded fan</option><option>Loop</option></select></label>
+            <div id="adjust"></div>
+            <fieldset id="building" class="structure-tools">
+              <legend>Architecture</legend>
+              <label>Support <select id="structure"><option>Atelier</option><option>Steel</option><option>Concrete</option><option>Solid color</option><option>Off</option></select></label>
+              <label>Color <input type="color" id="structure-color" value="#c5bfb3"></label>
+              <label>Thickness <input type="range" id="gauge" min="18" max="125" value="67"></label>
+              <small>Image edges guide the columns, levels and braces. Preview and PNG only.</small>
+            </fieldset>
+            <label>Material <select id="metal"><option>From image</option><option>Silver</option><option>Porcelain</option><option>Copper</option><option>Obsidian</option><option>Original image</option></select></label>
+            <small id="surface"></small><label>Source <select id="fragment"></select></label>
+            <canvas id="trace" width="460" height="310"></canvas>
+            <small id="tip">Draw a closed outline on the image to sculpt your own cutout.</small>
+            <strong id="swap-label">Replace this piece</strong>
+            <div id="swaps"></div>
+            <button id="more-picks">More images ↻</button>
+            <label><input type="checkbox" id="frame" checked> Show connecting wires</label>
+            <button id="stl" disabled>Download selected STL ↓</button>
+            <small>One piece only · Check disconnected parts, scale and supports before printing. Sculpture edits reset when you leave this view.</small></div>
           <small id="notice" role="status"></small>
         </aside>
       </div>

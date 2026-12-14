@@ -69,3 +69,17 @@
  #ai-start {font-size:12px;padding:6px}
 }
 #palette-strip {display:flex; height:14px;gap:2px} #studio #print-options p{margin:0;line-height:1.45} #print-options select{max-width:65%}
+#studio [hidden]{display:none!important}
+#studio #model{height:73dvh}
+#studio .paper:has(#model:not([hidden])){padding:0;background:#222}
+#parts,#swaps{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+#parts button,#swaps button{padding:0;border:0;border-radius:0}
+#parts img,#swaps img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+#parts [aria-pressed=true],#swaps button:hover{outline:2px solid #214bff;outline-offset:1px}
+#trace{width:100%;background:#191919;touch-action:none;cursor:crosshair}
+@media(max-width:760px){#studio #model{height:42dvh}}
+.structure-tools{border:1px solid #ddd;display:grid;gap:5px;padding:10px 12px;min-width:0}
+.structure-tools legend{font-weight:600;padding:0 6px}
+#studio .structure-tools label{display:grid;grid-template-columns:85px 1fr;align-items:center}
+#studio .structure-tools select{max-width:100%}
+#studio #structure-color{width:100%;padding:0;border:0;cursor:pointer}
