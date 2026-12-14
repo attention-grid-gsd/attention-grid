@@ -48,9 +48,9 @@ export function loadImageEmbeddings(base = '/embeddings/') {
     const [meta, q] = await Promise.all([fetchJson(base + 'ids.json'), fetchInt8(base + 'vectors.bin')]);
     if (q.length !== meta.count * meta.dim) throw new Error('vectors.bin size does not match ids.json');
     const rows = decodeRows(q, meta.count, meta.dim, meta.scale);
-    const vectors = new Map(), pool = new Map();
-    meta.items.forEach((it, i) => { vectors.set(it.id, rows[i]); pool.set(it.id, it.pool); });
-    return { vectors, pool, model: meta.model };
+    const vectors = new Map(), pool = new Map(), hub = new Map();
+    meta.items.forEach((it, i) => { vectors.set(it.id, rows[i]); pool.set(it.id, it.pool); if (it.hub != null) hub.set(it.id, it.hub); });
+    return { vectors, pool, hub: hub.size ? hub : null, model: meta.model };
   });
 }
 

@@ -1,7 +1,7 @@
 """First look at the real session data (the /admin CSV export).
 
 Reads analysis/data/{sessions,exposures,attention_events}.csv (git-ignored: the export holds
-first names, which this script never prints or plots). Writes figures 19-22 and
+first names, which this script never prints or plots). Writes figures 19-22 and 30 (within each category) and
 analysis/out/session_stats.json, and prints the numbers quoted in the report.
 
     uv run -q --with pandas --with matplotlib --with pillow python analysis/session_data.py
@@ -119,6 +119,35 @@ def main():
     top = ef.groupby(["image_id", "subcategory"]).total_dwell_ms.sum().sort_values(ascending=False).head(8)
     stats["top_images"] = [{"image": i, "sub": sc, "dwell_s": round(v / 1000, 1)} for (i, sc), v in top.items()]
 
+    # ---- within each category: which kind of image is kept most (all sessions; kinds with >= 15 appearances)
+    from scipy.stats import chi2_contingency
+    kinds = json.loads((ROOT / "public" / "cloud" / "kinds.json").read_text(encoding="utf-8"))["kinds"]
+    e["kind"] = e.image_id.map(kinds)
+    rng = np.random.default_rng(0)
+    labs = e.label.unique()
+    within = {}
+    for sub in SUBS:
+        x = e[e.subcategory == sub]
+        t = x.groupby("kind").agg(n=("id", "size"), kept=("attended", "sum")).query("n >= 15")
+        t["rate"] = t.kept / t.n
+        t = t.sort_values("rate", ascending=False)
+        x = x[x.kind.isin(t.index)]
+        chi = chi2_contingency(pd.crosstab(x.kind, x.attended))
+        # 95% interval for each kind's keep rate, resampling whole sessions (appearances within a session are not independent)
+        boots = {k: [] for k in t.index}
+        by = {l: x[x.label == l] for l in labs}
+        for _ in range(1000):
+            bs = pd.concat([by[l] for l in rng.choice(labs, len(labs))])
+            g = bs.groupby("kind").attended.mean()
+            for k in t.index:
+                if k in g: boots[k].append(g[k])
+        t["lo"] = [np.percentile(boots[k], 2.5) for k in t.index]
+        t["hi"] = [np.percentile(boots[k], 97.5) for k in t.index]
+        within[sub] = {"overall": round(float(e[e.subcategory == sub].attended.mean()), 3), "chi2_p": round(float(chi.pvalue), 4),
+                       "dof": int(chi.dof), "kinds": t.round(3).reset_index().to_dict("records")}
+        print(sub, f"p={chi.pvalue:.4f}"); print(t.round(3).to_string())
+    stats["within_category"] = within
+
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "session_stats.json").write_text(json.dumps(stats, indent=1, default=str), encoding="utf-8")
 
@@ -188,6 +217,24 @@ def main():
     ax.set_yscale("log"); ax.set_xlabel("seconds on the board (clipped at 40)", fontsize=8)
     ax.set_title("how long an image stays", fontsize=9, loc="left"); ax.legend(fontsize=7.5)
     save(fig, "22_time_on_board.png")
+
+    # 30: within each category, keep rate by kind (session-bootstrap 95% intervals)
+    fig, axes = plt.subplots(2, 2, figsize=(10, 7.6), gridspec_kw={"wspace": 0.75, "hspace": 0.35})
+    axes = axes.ravel()
+    name = {"art_historic": "historic art: medium", "art_modern": "modern art: style", "news": "news: lead subject (CLIP)", "ads": "ads: product"}
+    for ax, sub in zip(axes, SUBS):
+        w = within[sub]; ks = w["kinds"][::-1]
+        y = np.arange(len(ks))
+        for yi, k in zip(y, ks):
+            ax.plot([k["lo"], k["hi"]], [yi, yi], color=FG(0.35), lw=1.2)
+            ax.scatter([k["rate"]], [yi], s=22, color=FG(1), zorder=3)
+        ax.axvline(w["overall"], color=FG(0.5), lw=0.8, ls="--")
+        ax.set_yticks(y); ax.set_yticklabels([f"{k['kind']} ({k['n']})" for k in ks], fontsize=7)
+        ax.set_xlim(0, 0.6); ax.tick_params(axis="x", labelsize=7)
+        ax.set_title(f"{name[sub]}\nχ² p = {w['chi2_p']:.3f}", fontsize=8, loc="left")
+        ax.grid(axis="x", color=FG(0.12), lw=0.6)
+    for ax in axes[2:]: ax.set_xlabel("share kept (dot) · 95% interval over sessions · dashed: whole category", fontsize=7)
+    save(fig, "30_within_category.png")
 
 
 if __name__ == "__main__":

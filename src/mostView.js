@@ -19,12 +19,23 @@ export async function allImagesById(gridImages) {
   return out;
 }
 
+let zoneManifestP = null;
+
 // Context for computing: vectors + fragments. Resolves to null if the image embeddings are missing;
 // fragments are optional (no composite without them).
 export async function loadMostContext({ withFragments = true } = {}) {
   const emb = await loadImageEmbeddings();
   if (!emb) return null;
-  const ctx = { imageVectors: emb.vectors, pool: emb.pool };
+  const ctx = { imageVectors: emb.vectors, pool: emb.pool, hub: emb.hub };
+  // Zones (text / visual) of grid and found images, to weigh reading against looking. Optional.
+  try {
+    const [grid, found] = await Promise.all([
+      zoneManifestP ||= fetch('/tiles/manifest.json').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      loadFoundManifest().catch(() => []),
+    ]);
+    const zone = new Map([...(found || []), ...(grid || [])].map((i) => [i.id, i.zone || (i.subcategory === 'news' ? 'text' : 'visual')]));
+    if (zone.size) ctx.zoneOf = (id) => zone.get(id);
+  } catch { /* no zones: plain dwell */ }
   if (withFragments) {
     const fr = await loadFragmentVectors();
     if (fr) Object.assign(ctx, { fragVectors: fr.vectors, fragments: fr.items, byImage: fr.byImage, fragmentsVersion: fr.version });
@@ -33,12 +44,18 @@ export async function loadMostContext({ withFragments = true } = {}) {
 }
 
 // One session → result (or null). Never throws.
-export async function computeSessionMost({ sessionId, exposures, settings }) {
+// remember: leave out this browser's earlier mosts and add this one (the end screen; not /r).
+export async function computeSessionMost({ sessionId, exposures, settings, remember = true }) {
   try {
     const ctx = await loadMostContext();
     if (!ctx) return null;
-    const split = splitSession(exposures, settings?.dwellThresholdMs ?? 300);
-    return computeMost(split, ctx, { lambda: settings?.mostLambda ?? DEFAULT_LAMBDA, seed: sessionId });
+    const split = splitSession(exposures, settings?.dwellThresholdMs ?? 300, { zoneOf: ctx.zoneOf });
+    // This browser's earlier mosts are left out, so coming back gives a new image.
+    let avoid = [];
+    if (remember) try { avoid = JSON.parse(localStorage.getItem('ag-mosts') || '[]'); } catch { /* private mode */ }
+    const r = computeMost(split, ctx, { lambda: settings?.mostLambda ?? DEFAULT_LAMBDA, seed: sessionId, avoid });
+    if (remember && r?.most_image_id) try { localStorage.setItem('ag-mosts', JSON.stringify([r.most_image_id, ...avoid.filter((x) => x !== r.most_image_id)].slice(0, 30))); } catch { /* ignore */ }
+    return r;
   } catch (e) {
     console.warn('most: could not compute', e);
     return null;

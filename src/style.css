@@ -146,6 +146,7 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .credits ul { padding-left: 1.1rem; margin: .4rem 0; }
 .thumbs3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); max-width: 720px; }
 .thumbs3.four { grid-template-columns: repeat(4, 1fr); }
+.thumbs3.six { grid-template-columns: repeat(6, 1fr); max-width: none; }
 .thumbs3 figure { margin: 0; }
 .thumbs3 img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .thumbs3 figcaption { font-size: .72rem; color: #555; padding: .25rem 0; }
@@ -210,8 +211,15 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .stage-box:fullscreen .stage-exit { display: block; }
 .stage-exit:hover { opacity: 1; }
 .stage-tools { margin: .4rem 0 0; }
-.stage-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+.stage-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; position: relative; }
 .stage-pair .stage { margin: 0 0 1.5rem; }
+/* both stages in one full screen, side by side */
+.stage-pair:fullscreen { background: #fff; gap: 0; align-items: center; padding: 0; }
+.stage-pair:fullscreen .stage { margin: 0; }
+.stage-pair:fullscreen .stage-tools { display: none; }
+.stage-pair:fullscreen .stage-box canvas { width: 100%; height: 100vh; aspect-ratio: auto; }
+.pair-exit { z-index: 2; }
+.stage-pair:fullscreen .pair-exit { display: block; }
 @media (max-width: 760px) { .stage-pair { grid-template-columns: 1fr; } }
 
 /* written readings (summaryText.js) */
@@ -223,4 +231,27 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .still figcaption { font-size: 12px; margin-top: .3rem; }
 .history { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .6rem; margin: .4rem 0 2rem; }
 .history .still figcaption { font-size: 11px; }
+.summary.compact { max-width: 60rem; font-size: .88rem; margin: .5rem 0 1.5rem; columns: 2 22rem; column-gap: 2rem; }
+.summary.compact h3 { column-span: all; margin: 0 0 .5rem; font-size: .95rem; }
+.summary.compact p { margin: 0 0 .45rem; line-height: 1.42; break-inside: avoid; }
+/* the room over time: one horizontal strip along a time line (not a grid) */
+.room-gallery { margin: 2rem 0; }
+.timeline { display: flex; gap: 1.2rem; overflow-x: auto; padding: 1.2rem 0 1rem; position: relative; scroll-snap-type: x proximity;
+  background: linear-gradient(#161514, #161514) 0 .55rem / 100% 1px no-repeat; }
+.moment { flex: 0 0 180px; scroll-snap-align: end; position: relative; }
+.moment::before { content: ''; position: absolute; top: -.9rem; left: 0; width: 7px; height: 7px; border-radius: 50%; background: #161514; }
+.moment-n { font-size: 11px; margin: 0 0 .4rem; }
+.moment .still { margin-bottom: .5rem; }
+.moment .still figcaption { font-size: 10px; }
 @media (max-width: 760px) { .stills { grid-template-columns: 1fr; } }
+
+/* end screen: actions on top (the room, prominent), QR at the bottom so the pictures get the width */
+.end-layout { display: block; }
+.end-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1rem; margin: 0 0 1.2rem; }
+.room-button { display: inline-block; font-size: 1.15rem; font-weight: 600; padding: .8em 1.6em; background: var(--ink); color: #fff; text-decoration: none; border-radius: 2px; letter-spacing: .01em; }
+.room-button:hover { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+.end-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem; border-top: 1px solid var(--ink); margin-top: 2.5rem; padding-top: 1.5rem; }
+.end-bottom .qr { text-align: left; display: flex; align-items: center; gap: 1rem; }
+.end-bottom .qr canvas { margin: 0; }
+.drawn { margin-top: 2rem; }
+@media (max-width: 760px) { .thumbs3.six { grid-template-columns: repeat(3, 1fr); } }

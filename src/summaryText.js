@@ -67,6 +67,28 @@ function categoryLines(items, you = 'you') {
   return { rows, keptParts, fadedParts, best, worst, you };
 }
 
+// Kinds within each category (public/cloud/kinds.json, from scripts/embeddings/kinds.py): the ad's
+// product, the modern artwork's style, the historic object's medium, the front page's lead subject.
+let kindsP = null;
+const loadKinds = () => (kindsP ||= fetch('/cloud/kinds.json').then((r) => (r.ok ? r.json() : null)).then((j) => j?.kinds || null).catch(() => null));
+
+// Within each category, the kind kept at the highest rate (at least `min` appearances). → [{s, kind, rate, all}]
+function withinCategory(items, K, min) {
+  if (!K) return [];
+  const out = [];
+  for (const s of SUBS) {
+    const its = items.filter((i) => i.sub === s && K[i.id]);
+    if (its.length < min) continue;
+    const g = tally(its, (i) => K[i.id]);
+    const rows = [...g].filter(([, t]) => t.shown >= min).map(([kind, t]) => ({ kind, rate: t.kept / t.shown, kept: t.kept }));
+    if (rows.length < 2) continue;
+    rows.sort((a, b) => b.rate - a.rate || b.kept - a.kept);
+    const all = its.filter((i) => i.kept).length / its.length;
+    if (rows[0].rate > all) out.push({ s, kind: rows[0].kind, rate: rows[0].rate, all, low: rows[rows.length - 1] });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- one visitor
 
 // exposures: [{image_id, subcategory, total_dwell_ms, outcome, n_rescues}]; imagesById for titles and zones;
@@ -107,6 +129,18 @@ export async function personalSummary(el, { exposures, imagesById, collective = 
       const name = niceName(imagesById[longest.id]);
       p.push(`Your longest look was ${name ? `<i>${esc(name)}</i>` : 'one image'}: ${secs(longest.dwell)}.`);
     }
+    const K = await loadKinds();
+    if (K) {
+      const bits = [];
+      for (const s of SUBS) {
+        const kept = items.filter((i) => i.sub === s && i.kept && K[i.id]);
+        if (kept.length < 2) continue;
+        const g = tally(kept, (i) => K[i.id]);
+        const [kind, t] = [...g].sort((a, b) => b[1].shown - a[1].shown)[0];
+        if (t.shown >= 2) bits.push(`in ${NAMES[s]}, ${kind} (${t.shown} of the ${kept.length} you kept)`);
+      }
+      if (bits.length) p.push(`Within each kind of image, what held you: ${list(bits)}.`);
+    }
     const resc = items.filter((i) => i.rescues > 0 && i.kept).length;
     if (resc) p.push(`You brought ${count(resc, 'image')} back just as ${resc === 1 ? 'it was' : 'they were'} fading.`);
     const T = themes(items, await clusterLookup());
@@ -119,6 +153,7 @@ export async function personalSummary(el, { exposures, imagesById, collective = 
 // ---------------------------------------------------------------- the room
 
 // rows: v_most_exposures ({session_key, image_id, subcategory, total_dwell_ms, attended}); images: manifest list.
+// Compact: five short paragraphs.
 export async function roomSummary(el, rows, images) {
   try {
     if (!rows?.length) { el.innerHTML = ''; return; }
@@ -128,28 +163,23 @@ export async function roomSummary(el, rows, images) {
       dwell: Number(r.total_dwell_ms) || 0, kept: !!r.attended, faded: !r.attended,
     }));
     const nSess = new Set(rows.map((r) => r.session_key)).size;
-    const nImg = new Set(rows.map((r) => r.image_id)).size;
     const nKept = items.filter((i) => i.kept).length;
     const C = categoryLines(items);
     const p = [];
-    p.push(`${count(nSess, 'visitor')} have seen ${nImg} different images, ${items.length} times in all. ${pct(nKept / items.length)} of those appearances held someone's attention; the rest faded.`);
-    if (C.best && C.worst && C.best.s !== C.worst.s) {
-      p.push(`The room keeps ${NAMES[C.best.s]} most (${pct(C.best.rate)} of its appearances) and ${NAMES[C.worst.s]} least (${pct(C.worst.rate)}).`);
-    }
-    const totD = C.rows.reduce((a, r) => a + r.dwell, 0) || 1, totS = C.rows.reduce((a, r) => a + r.shown, 0) || 1;
-    const idx = C.rows.map((r) => ({ s: r.s, v: (r.dwell / totD) / (r.shown / totS) })).sort((a, b) => b.v - a.v);
-    if (idx.length > 1) p.push(`For its share of the screen, ${NAMES[idx[0].s]} gets the most looking time (attention index ${idx[0].v.toFixed(2)}, where 1.00 is a fair share) and ${NAMES[idx[idx.length - 1].s]} the least (${idx[idx.length - 1].v.toFixed(2)}).`);
+    let first = `${count(nSess, 'visitor')}, ${items.length} appearances: ${pct(nKept / items.length)} held someone's attention.`;
+    if (C.best && C.worst && C.best.s !== C.worst.s) first += ` The room keeps ${NAMES[C.best.s]} most (${pct(C.best.rate)}) and ${NAMES[C.worst.s]} least (${pct(C.worst.rate)}).`;
     const z = tally(items, (it) => it.zone);
-    if (z.get('text')?.shown && z.get('visual')?.shown) {
-      p.push(`Reading or looking: the room keeps ${pct(z.get('text').kept / z.get('text').shown)} of the text images and ${pct(z.get('visual').kept / z.get('visual').shown)} of the pictures.`);
-    }
+    if (z.get('text')?.shown && z.get('visual')?.shown) first += ` Text images ${pct(z.get('text').kept / z.get('text').shown)}, pictures ${pct(z.get('visual').kept / z.get('visual').shown)}.`;
+    p.push(first);
+    const W = withinCategory(items, await loadKinds(), 15);
+    if (W.length) p.push(`<b>Within each category</b>, what catches attention most: ${list(W.map((w) => `${NAMES[w.s]}, ${w.kind} (${pct(w.rate)} kept, against ${pct(w.all)} for all ${NAMES[w.s]})`))}.`);
     const per = tally(items, (it) => it.id);
     const top = [...per].sort((a, b) => b[1].dwell - a[1].dwell)[0];
     const forgotten = [...per].filter(([, t]) => !t.kept).sort((a, b) => b[1].shown - a[1].shown)[0];
     const nm = (id) => niceName(byId.get(id)) || id;
-    if (top) p.push(`The image the room has looked at longest is <i>${esc(nm(top[0]))}</i> (${secs(top[1].dwell)} in all).${forgotten ? ` The most forgotten is <i>${esc(nm(forgotten[0]))}</i>: shown ${forgotten[1].shown} times, never kept.` : ''}`);
+    if (top) p.push(`Looked at longest: <i>${esc(nm(top[0]))}</i> (${secs(top[1].dwell)}).${forgotten ? ` Most forgotten: <i>${esc(nm(forgotten[0]))}</i>, shown ${forgotten[1].shown} times, never kept.` : ''}`);
     const T = themes(items, await clusterLookup());
-    if (T?.kept.length) p.push(`In CLIP's terms, the room's attention gathers around ${list(T.kept.map(theme))}${T.faded ? `, and it lets ${theme(T.faded)} fade` : ''}.`);
+    if (T?.kept.length) p.push(`In CLIP's terms, attention gathers around ${list(T.kept.map(theme))}${T.faded ? `; ${theme(T.faded)} fades` : ''}.`);
     el.innerHTML = `<h3>What the room kept, what it let fade</h3>${p.map((x) => `<p>${x}</p>`).join('')}<p class="small muted">Updated ${new Date().toLocaleTimeString()}.</p>`;
   } catch (e) { console.warn('room summary failed', e); }
 }

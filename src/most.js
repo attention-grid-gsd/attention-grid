@@ -7,9 +7,10 @@
 //
 // Vectors are unit-length Float32Arrays (CLIP ViT-B-32), looked up in a Map<id, vector>.
 
-export const MOST_VERSION = 'clip-b32-seg-v1';
+export const MOST_VERSION = 'clip-b32-seg-v2';
 export const DEFAULT_LAMBDA = 0.5;
 export const MMR_REDUNDANCY = 0.3;
+export const HUB_PENALTY = 1;
 export const CANVAS = 1080;
 
 // ---------------------------------------------------------------- vector helpers
@@ -42,7 +43,10 @@ function weightedSum(items, vectors) {
 // ---------------------------------------------------------------- 1. kept / let go
 
 // One session's exposures → kept images (dwell summed per image) and let-go images (one entry per exposure).
-export function splitSession(exposures, dwellThresholdMs = 300) {
+// zoneOf (optional): id → 'text' | 'visual'. With it, kept weights are divided by the median kept dwell of
+// the image's zone (reading a front page takes longer than looking at a picture), so text does not win
+// on reading time alone. Each zone's median needs at least `minPerZone` kept images, else no scaling.
+export function splitSession(exposures, dwellThresholdMs = 300, { zoneOf = null } = {}) {
   const keptBy = new Map(), letGo = [], shown = new Set();
   for (const e of exposures || []) {
     shown.add(e.image_id);
@@ -50,19 +54,37 @@ export function splitSession(exposures, dwellThresholdMs = 300) {
     if (d >= dwellThresholdMs) keptBy.set(e.image_id, (keptBy.get(e.image_id) || 0) + d);
     else if (e.outcome === 'faded') letGo.push(e.image_id);
   }
-  const kept = [...keptBy].map(([id, w]) => ({ id, w })).sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
+  const kept = zoneScaled([...keptBy].map(([id, w]) => ({ id, w })), zoneOf)
+    .sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
   return { kept, letGo, shown };
+}
+
+const median = (xs) => { const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+
+// Kept weights divided by their zone's median (rescaled so the overall level stays in ms).
+export function zoneScaled(kept, zoneOf, minPerZone = 5) {
+  if (!zoneOf || !kept.length) return kept;
+  const by = new Map();
+  for (const k of kept) { const z = zoneOf(k.id) || 'visual'; (by.get(z) || by.set(z, []).get(z)).push(k.w); }
+  if (by.size < 2 || [...by.values()].some((w) => w.length < minPerZone)) return kept;
+  const med = new Map([...by].map(([z, w]) => [z, median(w)]));
+  const all = median(kept.map((k) => k.w));
+  return kept.map((k) => ({ id: k.id, w: (k.w / med.get(zoneOf(k.id) || 'visual')) * all }));
 }
 
 // The room: rows of v_most_exposures ({session_key, image_id, total_dwell_ms, attended}).
 // Kept weight per image = total dwell across sessions (attended rows); let go = every unattended row.
-export function splitRoom(rows) {
+// zoneOf (optional): as in splitSession, but each look is scaled before summing per image.
+export function splitRoom(rows, { zoneOf = null } = {}) {
   const keptBy = new Map(), letGo = [], shown = new Set();
+  let looks = [];
   for (const r of rows || []) {
     shown.add(r.image_id);
-    if (r.attended) keptBy.set(r.image_id, (keptBy.get(r.image_id) || 0) + (Number(r.total_dwell_ms) || 0));
+    if (r.attended) looks.push({ id: r.image_id, w: Number(r.total_dwell_ms) || 0 });
     else letGo.push(r.image_id);
   }
+  looks = zoneScaled(looks.filter((l) => l.w > 0), zoneOf);
+  for (const l of looks) keptBy.set(l.id, (keptBy.get(l.id) || 0) + l.w);
   const kept = [...keptBy].map(([id, w]) => ({ id, w })).filter((k) => k.w > 0)
     .sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
   return { kept, letGo, shown };
@@ -98,12 +120,32 @@ export function foundCandidates(pool, shown) {
   return unseen.length >= 10 ? unseen : grid;
 }
 
-// Highest cosine to v → [{id, score}] (first = the most, the next `n − 1` = runner-ups).
-export function rankImages(v, candidates, vectors, n = 5) {
+// The mean of the candidates' vectors. CLIP spaces have "hubs": images close to almost every query,
+// which would come up as the most for very different people. Measuring from the mean (centred
+// cosine) removes that shared direction, so the ranking follows what differs between people.
+export function meanVector(ids, vectors) {
+  let acc = null, n = 0;
+  for (const id of ids) {
+    const e = vectors.get(id);
+    if (!e) continue;
+    acc ||= new Float32Array(e.length);
+    for (let i = 0; i < e.length; i++) acc[i] += e[i];
+    n++;
+  }
+  if (!n) return null;
+  for (let i = 0; i < acc.length; i++) acc[i] /= n;
+  return acc;
+}
+const centred = (e, mu) => { if (!mu) return e; const c = new Float32Array(e.length); for (let i = 0; i < e.length; i++) c[i] = e[i] - mu[i]; return normalize(c) || e; };
+
+// Highest (centred) cosine to v → [{id, score}] (first = the most, the next `n − 1` = runner-ups).
+// mu: the centre (meanVector of the candidates), or null for plain cosine.
+export function rankImages(v, candidates, vectors, n = 5, mu = null) {
   const out = [];
+  const vc = centred(v, mu);
   for (const id of candidates) {
     const e = vectors.get(id);
-    if (e) out.push({ id, score: dot(e, v) });
+    if (e) out.push({ id, score: dot(centred(e, mu), vc) });
   }
   out.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
   return out.slice(0, n);
@@ -141,19 +183,26 @@ export function fragmentCandidates(keptImageIds, byImage, fragVectors, v, min = 
 export function compositeSize(nKeptImages) { return Math.max(12, Math.min(24, 3 * nKeptImages)); }
 
 // Maximal marginal relevance: relevance to v minus `redundancy` × similarity to the closest fragment already picked.
-export function mmrSelect(candidates, fragVectors, v, n, redundancy = MMR_REDUNDANCY) {
+// isText (optional): fragment id → true if it is cut from a text image; at most `maxText` of those are
+// picked (so a composite is not all newsprint).
+export function mmrSelect(candidates, fragVectors, v, n, redundancy = MMR_REDUNDANCY, { isText = null, maxText = Infinity } = {}) {
   const rel = new Map(candidates.map((id) => [id, dot(fragVectors.get(id), v)]));
   const left = [...candidates], picked = [];
   const maxSim = new Map(candidates.map((id) => [id, -Infinity]));
+  let nText = 0;
   while (picked.length < n && left.length) {
     let best = -1, bestScore = -Infinity;
+    const textFull = isText && nText >= maxText;
     for (let i = 0; i < left.length; i++) {
       const id = left[i];
+      if (textFull && isText(id)) continue;
       const red = picked.length ? maxSim.get(id) : 0;
       const s = rel.get(id) - redundancy * red;
       if (s > bestScore || (s === bestScore && id < left[best])) { bestScore = s; best = i; }
     }
+    if (best < 0) break;
     const id = left.splice(best, 1)[0];
+    if (isText?.(id)) nText++;
     picked.push({ id, score: rel.get(id) });
     const e = fragVectors.get(id);
     for (const o of left) maxSim.set(o, Math.max(maxSim.get(o), dot(fragVectors.get(o), e)));
@@ -223,9 +272,24 @@ export function computeMost(split, ctx, opts = {}) {
   const { v, mode } = targetVector(split, ctx.imageVectors, lambda);
   if (!v) return null;
 
-  const candidates = opts.candidates || foundCandidates(ctx.pool, split.shown);
-  const ranked = rankImages(v, candidates, ctx.imageVectors, 5);
+  // opts.avoid: ids to leave out (this visitor's earlier mosts), unless that leaves too few.
+  let candidates = opts.candidates || foundCandidates(ctx.pool, split.shown);
+  if (opts.avoid?.length) { const av = new Set(opts.avoid); const c = candidates.filter((id) => !av.has(id)); if (c.length >= 20) candidates = c; }
+  const mu = opts.centre === false ? null : meanVector(candidates, ctx.imageVectors);
+  let ranked = rankImages(v, candidates, ctx.imageVectors, ctx.hub ? 40 : mode === 'let-go' ? 12 : 5, mu);
+  // Hub penalty (CSLS): images close to everything lose their head start. ctx.hub: id → mean cosine
+  // to the 10 nearest grid images (scripts/embeddings/hubness.mjs); the top 40 are re-ranked.
+  if (ctx.hub) {
+    ranked = ranked.map((r) => ({ id: r.id, score: r.score - HUB_PENALTY * (ctx.hub.get(r.id) ?? 0) }))
+      .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, mode === 'let-go' ? 12 : 5);
+  }
   if (!ranked.length) return null;
+  // Nothing kept: "the furthest from what you let go" is nearly the same image for everyone, so pick
+  // one of the 12 furthest, seeded by the session (still reproducible).
+  if (mode === 'let-go' && ranked.length > 1) {
+    const i = Math.floor(seededRandom(opts.seed || 'let-go')() * ranked.length);
+    ranked = [ranked[i], ...ranked.filter((_, j) => j !== i)].slice(0, 5);
+  }
   const most = ranked[0];
   const result = {
     mode, lambda,
@@ -241,7 +305,19 @@ export function computeMost(split, ctx, opts = {}) {
     const sourceImages = opts.fragmentImages || split.kept.map((k) => k.id);
     const cands = fragmentCandidates(sourceImages, ctx.byImage, ctx.fragVectors, v, 12);
     const n = Math.min(cands.length, compositeSize(sourceImages.length));
-    const picked = mmrSelect(cands, ctx.fragVectors, v, n);
+    const isText = ctx.zoneOf ? (fid) => ctx.zoneOf(ctx.fragments.get(fid)?.image) === 'text' : null;
+    const maxText = Math.ceil(n / 3);
+    if (isText) {
+      // Mostly text kept: top up with the closest picture fragments so the cap can be met.
+      const need = n - maxText - cands.filter((id) => !isText(id)).length;
+      if (need > 0) {
+        const have = new Set(cands), extra = [];
+        for (const [id, e] of ctx.fragVectors) if (!have.has(id) && !isText(id)) extra.push({ id, s: dot(e, v) });
+        extra.sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1));
+        for (const x of extra.slice(0, need)) cands.push(x.id);
+      }
+    }
+    const picked = mmrSelect(cands, ctx.fragVectors, v, n, MMR_REDUNDANCY, { isText, maxText });
     const items = layoutComposite(picked, ctx.fragments, opts.seed || 'room', CANVAS);
     const images = [...new Set(items.map((i) => ctx.fragments.get(i.fragment_id).image))];
     const fromSource = new Set(sourceImages);
@@ -255,9 +331,9 @@ export function computeMost(split, ctx, opts = {}) {
   return result;
 }
 
-// Collective history: the room's most after every `step` sessions (sessions in start order).
+// Collective history: the room's most after every `step` sessions (default: after every session) (sessions in start order).
 // rows: v_most_exposures rows ({session_key, started_at, image_id, total_dwell_ms, attended}). Returns [{n, date, result}].
-export function roomHistory(rows, ctx, { step = 10, lambda, compute = computeRoomMost } = {}) {
+export function roomHistory(rows, ctx, { step = 1, lambda, compute = computeRoomMost } = {}) {
   const order = [];
   const firstSeen = new Map();
   const key = (r) => r.session_key ?? r.session_id;
@@ -275,7 +351,7 @@ export function roomHistory(rows, ctx, { step = 10, lambda, compute = computeRoo
 // The room's most: kept = total dwell per image across sessions; fragments from the 40 most-attended images.
 // Found candidates: the found pool if present, otherwise the 200 least-attended grid images.
 export function computeRoomMost(rows, ctx, { lambda, seed = 'room' } = {}) {
-  const split = splitRoom(rows);
+  const split = splitRoom(rows, { zoneOf: ctx.zoneOf });
   const top = split.kept.slice(0, 40).map((k) => k.id);
   let candidates;
   const found = [...ctx.pool].filter(([, p]) => p === 'found').map(([id]) => id);

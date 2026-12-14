@@ -1,5 +1,5 @@
 """Before / after embedding maps, drawn by the site's own code (src/atlasStage.js) in a browser:
-the CLIP map of all 1,000 grid images, then the same map reshuffled for three simulated visitors
+the CLIP map of all 1,000 grid images as the t-SNE mosaic, then the same images reshuffled into a grid for three simulated visitors
 (the one who kept the most historic art, the most news, the most ads) and for the room.
 Needs the dev server (npx vite --port 5199).
 
@@ -54,17 +54,17 @@ JS = """async () => {
     stage.draw({ list: [...pose.sprites].map(([key, s]) => ({ key, ...s })), bg: 0, caption: '' }, c.getContext('2d'), 900, 900, 1);
     return c.toDataURL('image/png');
   };
+  const ctx = await loadMostContext({ withFragments: false });
   const out = { before: draw(S.mapPose(A, '')), after: [] };
   for (const [cat, label] of [['art_historic', 'a visitor who kept historic art'], ['news', 'a visitor who kept news'], ['ads', 'a visitor who kept ads']]) {
     const k = pickFor(cat);
     const rs = bySession.get(k).map((r) => ({ ...r, outcome: r.attended ? 'kept' : 'faded' }));
-    const sp = splitSession(rs, 300);
+    const sp = splitSession(rs, 300, { zoneOf: ctx.zoneOf });
     const vec = emb.vectors.get(mosts.get(k).most_image_id);
     out.after.push({ label, png: draw(S.shufflePose(A, { vec, vectors: emb.vectors, kept: new Map(sp.kept.map((x) => [x.id, x.w])), letGo: new Set(sp.letGo), shown: sp.shown, caption: '' })) });
   }
-  const ctx = await loadMostContext({ withFragments: false });
   const room = computeRoomMost(rows, ctx, {});
-  const sr = splitRoom(rows);
+  const sr = splitRoom(rows, { zoneOf: ctx.zoneOf });
   const kept = new Map(sr.kept.map((x) => [x.id, x.w]));
   out.after.push({ label: `the room (${bySession.size} visitors)`, png: draw(S.shufflePose(A, { vec: ctx.imageVectors.get(room.most_image_id), vectors: ctx.imageVectors, kept, letGo: new Set(sr.letGo.filter((id) => !kept.has(id))), caption: '' })) });
   return out;
@@ -83,7 +83,7 @@ def main():
         out = pg.evaluate(JS)
         b.close()
     P, G, T = 520, 16, 34
-    panels = [("before: the CLIP map", img(out["before"]))] + [("after: " + a["label"], img(a["png"])) for a in out["after"]]
+    panels = [("before: the CLIP mosaic", img(out["before"]))] + [("after: " + a["label"], img(a["png"])) for a in out["after"]]
     W = len(panels) * P + (len(panels) - 1) * G
     sheet = Image.new("RGB", (W, P + T), "white")
     d = ImageDraw.Draw(sheet)

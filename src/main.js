@@ -190,6 +190,12 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
   { const box = document.createElement('div'); box.className = 'summary'; box.hidden = true; $('#results').before(box);
     import('./summaryText.js').then((T) => T.personalSummary(box, { exposures: grid.exposures, imagesById, collective: collective, dwellThresholdMs: settings.dwellThresholdMs ?? 300, durationMs: r.durationMs })); }
 
+  // RankNet: images this visitor might have been drawn to (never shown to them). Optional.
+  import('./drawnView.js').then((D) => D.renderDrawnTo($('#drawn'), {
+    items: grid.exposures.map((e) => ({ id: e.image_id, kept: (e.total_dwell_ms || 0) >= (settings.dwellThresholdMs ?? 300) })),
+    images, who: 'you', seed: sessionId,
+  })).catch((e) => console.warn('drawn to', e));
+
   const qrBox = $('#qr');
   if (supabase) {
     const url = `${location.origin}/r/${sessionId}`;

@@ -42,12 +42,18 @@ async function main() {
 
   // The room, live: the map and the composite, re-shuffling as sessions come in. Optional.
   loadSettings(supabase).then((settings) => import('./roomLive.js').then((L) =>
-    L.roomLive($('#live-map'), $('#live-cut'), { supabase, images, includeTest, lambda: settings.mostLambda, textEl: $('#room-text'), mapHistEl: $('#hist-map'), cutHistEl: $('#hist-cut') })))
+    L.roomLive($('#live-map'), $('#live-cut'), { supabase, images, includeTest, lambda: settings.mostLambda, textEl: $('#room-text'), galleryEl: $('#room-gallery'), pairButton: $('#pair-fs') })))
     .catch((e) => console.warn('room live', e));
   // The room's most (found + composite). Optional; loads after the stats below.
   loadSettings(supabase).then((settings) => import('./mostView.js').then((M) =>
     M.renderRoomMost($('#room-most'), { supabase, images, includeTest, lambda: settings.mostLambda })))
     .catch((e) => console.warn('room most', e));
+  // RankNet on everyone's sessions: found images the room might be drawn to next. Optional.
+  import('./mostView.js').then(async (M) => {
+    const ex = await M.fetchAll(supabase, 'v_most_exposures', { includeTest, order: [['started_at', true], ['session_key', true], ['image_id', true]] });
+    const D = await import('./drawnView.js');
+    await D.renderDrawnTo($('#room-drawn'), { items: ex.map((r) => ({ id: r.image_id, kept: !!r.attended })), images, who: 'the room', seed: 'room', n: 6 });
+  }).catch((e) => console.warn('room drawn to', e));
   const rows = (data.by_subcategory || []).sort((a, b) => SUB_ORDER.indexOf(a.subcategory) - SUB_ORDER.indexOf(b.subcategory));
   const totalDwell = rows.reduce((a, r) => a + Number(r.dwell_ms), 0) || 1;
   const totalShown = rows.reduce((a, r) => a + Number(r.shown), 0) || 1;

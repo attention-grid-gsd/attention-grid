@@ -32,20 +32,57 @@ export function loadAtlas() {
 // ---------------------------------------------------------------- poses
 
 const mapXY = (it) => [PAD + (1 - 2 * PAD) * it.x, PAD + (1 - 2 * PAD) * it.y];
+const GAP = 0.94;   // a tile fills 94 % of its cell
 
+// The t-SNE mosaic (figure 07): every image in its own cell of a square grid, as near as possible to
+// its place on the CLIP map (cells from scripts/embeddings/cloud_grid.py). Without cells: the scatter.
 export function mapPose(A, caption = '1,000 images, placed by what CLIP sees in them') {
   const sprites = new Map();
+  const side = A.layout.grid?.side;
+  const u = side ? (1 - 2 * PAD) / side : 0;
   for (const it of A.items) {
-    const [x, y] = mapXY(it);
-    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x, y, w: BASE_W, h: BASE_W, a: 1, c: 0, z: 0, d: 0 });
+    if (side && it.gx != null) {
+      const w = u * GAP;
+      sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: PAD + (it.gx + 0.5) * u, y: PAD + (it.gy + 0.5) * u, w, h: w, a: 1, c: 0, z: 0, d: 0 });
+    } else {
+      const [x, y] = mapXY(it);
+      sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x, y, w: BASE_W, h: BASE_W, a: 1, c: 0, z: 0, d: 0 });
+    }
   }
   return { sprites, bg: 0, caption };
 }
 
-// Reshuffle around what was kept: every image is re-placed on a spiral (golden angle). The kept images
-// take the centre (longest looked at in the very middle); around them come the images most like any
-// one of them; the edge holds what is least like anything kept. (At most 40 anchors: for the room,
-// the 40 images it looked at longest.) With nothing kept, the order follows `vec` (the most) instead.
+// Packs square tiles (sizes in cells) onto a side × side grid, in order, each at the free place nearest
+// the centre: square rings, so the result is a grid, not a circle. → [{gx, gy}] (top-left cells).
+export function packGrid(sizes, side) {
+  const free = new Uint8Array(side * side).fill(1);
+  const c = (side - 1) / 2;
+  const cells = [];
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) cells.push([x, y]);
+  const ring = ([x, y], s) => Math.max(Math.abs(x + (s - 1) / 2 - c), Math.abs(y + (s - 1) / 2 - c));
+  const ang = ([x, y], s) => (Math.atan2(y + (s - 1) / 2 - c, x + (s - 1) / 2 - c) + 2 * Math.PI + Math.PI / 2) % (2 * Math.PI);
+  const orderFor = new Map();
+  const order = (s) => orderFor.get(s) || orderFor.set(s, cells.filter(([x, y]) => x + s <= side && y + s <= side)
+    .map((p) => ({ p, r: ring(p, s), a: ang(p, s) })).sort((A, B) => A.r - B.r || A.a - B.a).map((o) => o.p)).get(s);
+  const fits = (x, y, s) => { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (!free[(y + j) * side + x + i]) return false; return true; };
+  const start = new Map();   // per size: where to resume searching (earlier places stay full)
+  return sizes.map((s) => {
+    const list = order(s);
+    for (let k = start.get(s) || 0; k < list.length; k++) {
+      const [x, y] = list[k];
+      if (!fits(x, y, s)) continue;
+      for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) free[(y + j) * side + x + i] = 0;
+      start.set(s, k + 1);
+      return { gx: x, gy: y };
+    }
+    return null;
+  });
+}
+
+// Reshuffle around what was kept, as a grid. Every image is re-placed on square rings from the centre:
+// the kept images first (larger tiles, longest looked at in the very middle), then the images most like
+// any one of them, out to the edge, which holds what is least like anything kept. (At most 40 anchors:
+// for the room, the 40 images it looked at longest.) With nothing kept, the order follows `vec`.
 // kept: Map<id, weight>; letGo: Set<id>; shown: Set<id> (optional).
 export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set(), shown = null, caption }) {
   const maxW = Math.max(1, ...kept.values());
@@ -60,29 +97,29 @@ export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set
     return { it, s: vec ? dot(v, vec) : 0 };
   });
   const order = [...sims].sort((a, b) => b.s - a.s || (a.it.id < b.it.id ? -1 : 1));
-  const rank = new Map(order.map((x, i) => [x.it.id, i]));
-  const N = order.length, golden = Math.PI * (3 - Math.sqrt(5));
-  // Sizes first: the anchors (what was kept longest) grow with dwell; other kept images a little.
-  const look = new Map();
-  for (const { it } of sims) {
-    let w = BASE_W, a = 0.85, z = 1;
-    if (anchorScore.has(it.id)) { const f = kept.get(it.id) / maxW; w = BASE_W * (1.8 + 2.6 * Math.sqrt(f)); a = 1; z = 10 + f; }
-    else if (kept.has(it.id)) { w = BASE_W * 1.2; a = 1; z = 5; }
-    else if (letGo.has(it.id)) { w = BASE_W * 0.7; a = 0.28; z = 0; }
-    else if (shown && !shown.has(it.id)) { w = BASE_W * 0.85; a = 0.55; }
-    look.set(it.id, { w, a, z });
-  }
-  // Then the spiral, spaced by area: each image takes room in proportion to its size, so the large
-  // kept images ring the centre instead of piling up on it.
-  const total = order.reduce((s, x) => s + look.get(x.it.id).w ** 2, 0);
+  const N = order.length;
+  // Tile sizes in cells: anchors 2–4 by dwell (the very longest 4), everything else 1.
+  const size = (id) => {
+    if (!anchorScore.has(id)) return 1;
+    const f = Math.sqrt(kept.get(id) / maxW);
+    return f > 0.75 ? 4 : f > 0.45 ? 3 : 2;
+  };
+  const sizes = order.map(({ it }) => size(it.id));
+  const area = sizes.reduce((a, s) => a + s * s, 0);
+  let side = Math.ceil(Math.sqrt(area * 1.04));
+  let cellsAt = packGrid(sizes, side);
+  while (cellsAt.some((c) => !c)) { side++; cellsAt = packGrid(sizes, side); }
+  const u = (1 - 2 * PAD) / side;
   const sprites = new Map();
-  let cum = 0;
   order.forEach(({ it }, i) => {
-    const { w, a, z } = look.get(it.id);
-    const r = 0.46 * Math.sqrt((cum + (w * w) / 2) / total);
-    cum += w * w;
-    const ang = i * golden;
-    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: 0.5 + r * Math.cos(ang), y: 0.5 + r * Math.sin(ang), w, h: w, a, c: 0, z, d: (i / (N - 1)) * 0.4 });
+    const sz = sizes[i], { gx, gy } = cellsAt[i];
+    let a = 0.85, z = 1;
+    if (anchorScore.has(it.id)) { a = 1; z = 10 + kept.get(it.id) / maxW; }
+    else if (kept.has(it.id)) { a = 1; z = 5; }
+    else if (letGo.has(it.id)) { a = 0.28; z = 0; }
+    else if (shown && !shown.has(it.id)) { a = 0.55; }
+    const w = (sz - (1 - GAP)) * u;
+    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: PAD + (gx + sz / 2) * u, y: PAD + (gy + sz / 2) * u, w, h: w, a, c: 0, z, d: (i / (N - 1)) * 0.4 });
   });
   return { sprites, bg: 0, caption };
 }
@@ -135,6 +172,28 @@ export function collagePose(pre, col, caption = 'cut into fragments and arranged
     sprites.set(key, { ...pre.sprites.get(key), x: (x + w / 2) / S, y: (y + h / 2) / S, w: w / S, h: h / S, a: 1, c: 1, d: 0.4 * (1 - p.k / n) });
   }
   return { sprites, bg: 1, paper: col.paper, caption };
+}
+
+// From one finished collage to the start of the next: the old pieces stay, the new ones appear small
+// on top of old pieces (seeded), ready to fly to their places with collagePose(mid, col).
+export function swapCollagePose(prev, col, seed = 0) {
+  const sprites = new Map();
+  const old = [];
+  for (const [k, s] of prev.sprites) {
+    if (s.kind === 'canvas') continue;
+    sprites.set(k, { ...s, d: 0 });
+    if (s.kind === 'piece' && s.a > 0.5) old.push(s);
+  }
+  let r = (seed * 9301 + 49297) % 233280;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  for (const p of col.grid.placements) {
+    const img = col.imgs.get(p.image);
+    const key = `p:${col.key}:${p.k}`;
+    if (!img || sprites.has(key)) continue;
+    const o = old.length ? old[Math.floor(rnd() * old.length)] : { x: 0.5, y: 0.5 };
+    sprites.set(key, { kind: 'piece', ref: { img, crop: p.crop }, x: o.x + (rnd() - 0.5) * 0.1, y: o.y + (rnd() - 0.5) * 0.1, w: 0.02, h: 0.02, a: 1, c: 1, z: 200 + p.k, d: 0 });
+  }
+  return { sprites, bg: 1, paper: prev.paper, caption: prev.caption };
 }
 
 export function finishedPose(collage, col, caption) {

@@ -63,17 +63,19 @@
   <section id="screen-end" class="screen page" hidden>
     <header class="bar"><span class="title" data-title>Art Is All You Need</span></header>
     <div class="end-layout">
-      <div>
-        <p id="end-status" class="muted"></p>
-        <div id="most" class="most results" hidden></div>
-        <div id="results" class="results"></div>
-      </div>
-      <aside class="end-side">
-        <div id="qr" class="qr"></div>
+      <nav class="end-actions">
+        <a class="room-button" href="/all" target="_blank">See the room, live →</a>
         <button id="save-png" type="button">Save as image</button>
         <button id="again" type="button" class="link">start again</button>
-        <p class="small"><a href="/all" target="_blank">The room, live →</a></p>
-      </aside>
+      </nav>
+      <p id="end-status" class="muted"></p>
+      <div id="most" class="most results" hidden></div>
+      <div id="results" class="results"></div>
+      <section id="drawn" class="results drawn" hidden></section>
+      <section class="end-bottom">
+        <div id="qr" class="qr"></div>
+        <a class="room-button" href="/all" target="_blank">See the room, live →</a>
+      </section>
     </div>
   </section>
 

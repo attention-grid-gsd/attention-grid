@@ -42,7 +42,7 @@ async function main() {
       let most = session.most_image_id ? {
         most_image_id: session.most_image_id, most_runnerups: session.most_runnerups,
         most_made_of: session.most_made_of, most_composite: session.most_composite,
-      } : await M.computeSessionMost({ sessionId: session.id, exposures, settings });
+      } : await M.computeSessionMost({ sessionId: session.id, exposures, settings, remember: false });
       if (!most) return;
       const all = await M.allImagesById(images);
       mostView = M.renderMost($('#most'), most, all);
@@ -61,6 +61,12 @@ async function main() {
       }).catch((e) => console.warn('map animation', e));
     } catch (e) { console.warn('most failed', e); }
   })();
+
+  // RankNet: images this visitor might have been drawn to (never shown to them). Optional.
+  import('./drawnView.js').then((D) => D.renderDrawnTo($('#drawn'), {
+    items: exposures.map((e) => ({ id: e.image_id, kept: (e.total_dwell_ms || 0) >= (settings.dwellThresholdMs ?? 300) })),
+    images, who: 'you', seed: session.id,
+  })).catch((e) => console.warn('drawn to', e));
 
   const credits = r.collection.map((c) => imagesById[c.image_id]).filter(Boolean)
     .map((i) => `<li>${esc(i.credit || [i.creator || i.brand || i.outlet, i.title, i.date, i.source].filter(Boolean).join(', '))}</li>`).join('');

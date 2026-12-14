@@ -91,7 +91,7 @@ test('computeMost returns a full, saveable result with a composite recipe', () =
   const byImage = new Map([...fragments.values()].map((f) => [f.image, [f]]));
   const r = computeMost(splitSession(exposures, 300), { imageVectors: vectors, pool, fragVectors, fragments, byImage, fragmentsVersion: 'seg-v1' }, { seed: 'abc' });
   assert.equal(r.most_image_id, 'found_art');
-  assert.equal(r.most_version, 'clip-b32-seg-v1');
+  assert.equal(r.most_version, 'clip-b32-seg-v2');
   assert.ok(r.most_composite.items.length >= 1);
   for (const it of r.most_composite.items) for (const k of ['fragment_id', 'x', 'y', 'scale', 'rotation', 'z']) assert.ok(k in it);
 });
@@ -113,4 +113,38 @@ test('room: dwell summed across sessions; history every N sessions', () => {
 test('seeded random is stable', () => {
   const a = seededRandom('x'), b = seededRandom('x');
   assert.equal(a(), b());
+});
+
+test('zone scaling: a text image read for its zone-typical time counts like a picture looked at for its own', async () => {
+  const { zoneScaled } = await import('./most.js');
+  const kept = [...Array(5)].map((_, i) => ({ id: `t${i}`, w: 2000 })).concat([...Array(5)].map((_, i) => ({ id: `v${i}`, w: 1000 })));
+  const out = zoneScaled(kept, (id) => (id[0] === 't' ? 'text' : 'visual'));
+  assert.ok(Math.abs(out[0].w - out[9].w) < 1e-9, 'equal after scaling');
+  assert.deepEqual(zoneScaled(kept.slice(0, 7), (id) => (id[0] === 't' ? 'text' : 'visual')), kept.slice(0, 7), 'too few per zone: unchanged');
+});
+
+test('nothing kept: the most varies with the session seed; avoid leaves out earlier mosts', () => {
+  const big = new Map(vectors), bigPool = new Map(pool);
+  for (let i = 0; i < 30; i++) { big.set(`found_${i}`, V(Math.sin(i), Math.cos(i), (i % 7) / 7 - 0.5)); bigPool.set(`found_${i}`, 'found'); }
+  const ctx = { imageVectors: big, pool: bigPool };
+  const split = { kept: [], letGo: ['news1', 'news2'], shown: new Set(['news1', 'news2']) };
+  const ids = new Set(['a', 'b', 'c', 'd', 'e', 'f'].map((s) => computeMost(split, ctx, { seed: s }).most_image_id));
+  assert.ok(ids.size > 1, 'different seeds, different mosts');
+  const kept = splitSession(exposures, 300);
+  const first = computeMost(kept, ctx, { seed: 'x' }).most_image_id;
+  assert.notEqual(computeMost(kept, ctx, { seed: 'x', avoid: [first] }).most_image_id, first);
+});
+
+test('at most a third of the composite comes from text images', () => {
+  const f = new Map(), fr = new Map(), byImage = new Map();
+  for (let i = 0; i < 20; i++) {
+    const img = i < 14 ? 'news1' : 'art1';
+    f.set(`${img}#${i}`, V(1, i / 20, 0.1));
+    fr.set(`${img}#${i}`, { id: `${img}#${i}`, image: img, bbox: [0, 0, 0.3, 0.3] });
+    (byImage.get(img) || byImage.set(img, []).get(img)).push(fr.get(`${img}#${i}`));
+  }
+  const ctx = { imageVectors: vectors, pool, fragVectors: f, fragments: fr, byImage, zoneOf: (id) => (id?.startsWith('news') ? 'text' : 'visual') };
+  const r = computeMost({ kept: [{ id: 'news1', w: 5000 }, { id: 'art1', w: 1000 }], letGo: [], shown: new Set() }, ctx, { seed: 's' });
+  const nText = r.most_composite.items.filter((it) => it.fragment_id.startsWith('news')).length;
+  assert.ok(nText <= Math.ceil(r.most_composite.n_fragments / 3), `${nText} text of ${r.most_composite.n_fragments}`);
 });

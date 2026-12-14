@@ -2,13 +2,13 @@
 
 *Group MYALY · Quantitative Aesthetics · Fall 2026 · draft of 14 December 2026*
 
-This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I), and section J covers the animated map that shows visitors their results and the room. Section K is a first look at attention data from the team's pilot sessions, and section L asks whether a RankNet can predict attention from it.
+This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I). Section J covers the animated map that shows visitors their results and the room. Section K looks at attention data from the team's 24 pilot sessions. Section L asks whether a RankNet can predict attention from it, and how the site now uses one. Section M asks what catches attention *within* each category: which kind of news, which style of modern art.
 
-Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17 and 23 use **simulated** visitors or test sessions, run through the site's own code, because no real sessions have used the new features yet.
+Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17, 23–25 use **simulated** visitors or test sessions, run through the site's own code, because few real sessions have used the new features yet.
 
 ## A. The piece
 
-Visitors see a grid of found images: historic art, modern art, newspaper front pages and ads. Whatever they don't attend to fades and is replaced. Whatever they look at stays, and the longer they look, the longer it lingers. At the end they get two new artifacts built only from existing images: **their most**, an image they have never seen, chosen as the most like what they kept and the least like what they let go; and **their composite**, a dense collage of real fragments cut from the images they kept. The room accumulates the same two artifacts for everyone, live on `/all`, with a history of both after every 10 sessions.
+Visitors see a grid of found images: historic art, modern art, newspaper front pages and ads. Whatever they don't attend to fades and is replaced. Whatever they look at stays, and the longer they look, the longer it lingers. At the end they get two new artifacts built only from existing images: **their most**, an image they have never seen, chosen as the most like what they kept and the least like what they let go; and **their composite**, a dense collage of real fragments cut from the images they kept. The room accumulates the same two artifacts for everyone, live on `/all`, with a history of both after every session.
 
 The course theme is *all images are found*. Nothing in the pipeline generates pixels. Images are selected (CLIP similarity), cut (segmentation into polygons) and arranged (a seeded layout). The composites are clipped from the original files at display time.
 
@@ -77,6 +77,8 @@ We read text longer than we look at pictures. In a mixed grid, that makes dwell 
 
 *Figure 11. Zones as batches (shown on 3 × 5): the whole grid shows a batch of visual images, then a batch of text images, then visual again. Outlined tiles were kept and stay on the board.*
 
+**Reading against looking, in the data.** We expected text to hold the eyes longer. In the pilot sessions it does not: once an image is kept, the median look is 0.45 s on text and 0.59 s on pictures with the mouse, and 0.70 s against 0.68 s with gaze (section K). Still, any difference in reading time would decide whose dwell counts more in a visitor's most and in the room. So the site now weighs each kept image's dwell against its own zone: dwell is divided by the median kept dwell of that zone (text or pictures), then rescaled to milliseconds. A front page read for a typical reading time then counts the same as a picture looked at for a typical looking time. The correction only applies when there are at least 5 kept images in each zone; otherwise dwell is used as it is. The same weighting is used for the room.
+
 In the grid, 303 of 1,000 tiles are text: all 250 news pages, 40 ads and 13 artworks (illustrated broadsheets, pages, printed fabrics). The found pool is labelled the same way (250 news, 36 ads, 3 artworks). Because batches alternate, about half of all new images are text, against about 30 % under the old random mix. The category balance now depends on the zone setting, which every session records.
 
 ## F. Segmentation: from images to fragments
@@ -137,6 +139,22 @@ The style lives in the renderer, not in the saved recipe, so composites saved ea
 - **"Let everything go"** has no kept images, so it has no fragments of its own. The site switches to *let go* mode and builds the composite from what was let go; its found most is an ad.
 - **λ barely matters here.** For "kept art, let the feed go" the found most is the same image from λ = 0 to 1; only its score falls (0.90 → 0.36). When kept and let-go images are already far apart in CLIP space, subtracting the let-go images changes the score, not the winner. λ matters more for visitors who keep a mix.
 
+**Why the same most came back, and the fix (14 December).** One of us did the test three times and got the same most each time. Running all 23 real sessions through the rule showed two causes:
+
+- **Nothing kept.** 7 sessions kept nothing, mostly short ones whose tab was closed. Their target points away from everything they let go, and that direction lands on almost the same ad every time: one bank ad was the most for 5 of them.
+- **Hubs.** In CLIP space some images are close to almost everything. One modern painting was the most for 3 visitors with quite different tastes.
+
+Four changes to the rule:
+
+- **Centred cosine.** Similarity is now measured from the average of the found pool, so the direction that every image shares no longer decides the winner.
+- **Hub penalty.** Each found image carries a hub score: its average similarity to its 10 nearest grid images (CSLS, as in cross-lingual word retrieval). The top 40 candidates are re-ranked by score minus hub score. The hub scores are computed once (`scripts/embeddings/hubness.mjs`).
+- **Nothing kept.** The most is drawn from the 12 images furthest from what was let go, seeded by the session, so it is still reproducible.
+- **Coming back.** A browser remembers its last 30 mosts and leaves them out, so a visitor who plays again always gets a new image.
+
+With the plain rule, the 23 real sessions gave 17 different mosts, and one image won 5 times. With the new rule they give 21 different mosts, and no image wins more than twice. For the 36 simulated visitors, the centred cosine alone gives 26 different mosts and the hub penalty raises that to 32.
+
+**Composites are not all newsprint.** At most a third of a composite's fragments may come from text images (front pages, wordy ads). If a visitor kept mostly text, the composite is topped up with the picture fragments closest to their target.
+
 ## H. Gaze tracking
 
 Yolanda's gaze input runs entirely in the browser. After name and consent, the visitor allows the camera and clicks 13 dots; the eyes are measured on every camera frame while each dot shrinks. Then 4 check dots, placed where nothing was calibrated, measure the error. Below 0.6 tile widths, gaze is used; otherwise the visitor continues with the mouse, and the session records which input was actually used, with the measured error and the engine.
@@ -165,13 +183,25 @@ One finding changed our plan. The tiles are square and sized to fit the window, 
 
 Sessions store the settings they ran with, so sessions from before and after the change can be separated in the analysis. Batches also change the mix: about half of all new images are text, against about 30 % under the old random mix. With 2 × 5, one board, and so one batch, is 10 images.
 
+**Changed on 14 December**
+
+| What | Before | Now | Why |
+|---|---|---|---|
+| The Most | plain cosine to the target | centred cosine, hub penalty, seeded pick when nothing was kept, a browser's last 30 mosts left out | the same most kept coming back (section G) |
+| Dwell | milliseconds as measured | divided by the median kept dwell of the image's zone (text or pictures) | reading and looking count the same (section E) |
+| Composite | any fragments | at most a third from text images | composites were mostly newsprint |
+| Maps | a spiral (a disc) | a grid: the t-SNE mosaic, reshuffled into square rings | the mosaic reads better, and stays a grid (section J) |
+| The room | history after every 10 sessions | after every session | the room changes with each visitor |
+| Results page | QR code beside the results | a large "See the room, live" button on top; the QR code at the bottom | more width for the pictures |
+| Simulated visitors | one kind of visitor; text read 2× longer | six kinds; text about a third of what is shown, read as long as pictures, as in the real sessions | the room's composite was mostly text |
+
 ## J. The map, reshuffled: results as an animation
 
 The CLIP map (section D) is now part of what everyone sees. At the end of a session the results open with an animation that loops:
 
-1. **The map.** All 1,000 grid images in their CLIP positions.
-2. **Reshuffled by you.** Every image moves onto a spiral. The images the visitor kept take the centre, the longest-held in the very middle, and grow with their dwell. Around them come the images most like any one of them (highest CLIP similarity to the nearest kept image), and the edge holds what is least like anything they kept. Images they let fade shrink and dim. The spiral is spaced by area, so the large kept images ring the centre instead of covering each other.
-3. **Your most** appears beside the circle.
+1. **The map.** All 1,000 grid images as the t-SNE mosaic of Figure 7: each image in its own cell, as close as possible to its place on the CLIP map.
+2. **Reshuffled by you.** Every image moves to a new cell, and the result is still a grid. The images the visitor kept take the centre as larger tiles (2 × 2 to 4 × 4 cells, by dwell), the longest-held in the very middle. Around them, in square rings, come the images most like any one of them (highest CLIP similarity to the nearest kept image), and the outer ring holds what is least like anything they kept. Images they let fade dim.
+3. **Your most** appears in the corner.
 4. **Cut.** The images behind the composite enlarge, crop to their fragments' grid rectangles (turning grey as they go) and move into place while the rest of the map fades. The finished collage is drawn over them.
 
 The visitor can watch it full screen and save it as a GIF (rendered in the browser with `gifenc`, about 25 seconds and a few MB). The shared results link (`/r/…`) shows the same animation. The results end with two still images to keep, each with a download link: the visitor's reshuffled map and their collage.
@@ -187,75 +217,81 @@ The visitor can watch it full screen and save it as a GIF (rendered in the brows
 
 ![](figures/23_map_animation.png)
 
-*Figure 23. Six frames of one test session's loop: the map, the reshuffle (kept images in the centre), the most beside it, the cut, the arranged pieces, the finished composite.*
+*Figure 23. Six frames of one test session's loop: the mosaic, the reshuffle into a grid (kept images in the centre as larger tiles), the most in the corner, the cut, the arranged pieces, the finished composite.*
 
 **Before and after.** Figure 25 holds the reshuffle still. On the left is the CLIP map as it is; on the right are the same 1,000 images rearranged for three simulated visitors and for the room.
 
 ![](figures/25_maps_before_after.png)
 
-*Figure 25. Before: all 1,000 grid images on their CLIP map. After: the same images reshuffled around what was kept by a visitor who kept mostly historic art, one who kept mostly news, one who kept mostly ads, and the room (all 36 simulated visitors). Kept images take the centre (the room: the 40 images it looked at longest), each ringed by the images most like it; the edge holds what is least like anything kept. Kept images grow with their dwell; images let fade shrink and dim. Drawn by the site's own code (`analysis/render_maps.py`).*
+*Figure 25. Before: all 1,000 grid images as the CLIP mosaic. After: the same images reshuffled around what was kept by a simulated visitor who kept mostly historic art, one who kept mostly news, one who kept mostly ads, and the room (all 36 simulated visitors). Kept images take the centre as larger tiles (the room: the 40 images it looked at longest), ringed by the images most like them; the outer ring holds what is least like anything kept. Images let fade dim. Drawn by the site's own code (`analysis/render_maps.py`).*
 
-- **The map's islands dissolve.** In the CLIP map, art and the feed are separate continents (section D). After the reshuffle there is one disc, ordered by a single question: how close is each image to something this visitor kept?
+- **The map's islands dissolve.** In the CLIP mosaic, art and the feed are separate continents (section D). After the reshuffle there is one square, ordered from the centre out by a single question: how close is each image to something this visitor kept?
 - **Each visitor gets a different centre, and the ring around it shows their taste spreading.** The images that move inwards were never chosen; they rise only because they resemble something that was.
 - **Nobody keeps just one thing.** The simulated visitors keep mostly one category but not only that one, so every centre is mixed. Real visitors will be the test.
-- **The room's centre is mixed too.** With 36 visitors almost every image was kept by someone, so the room's map is crowded with large tiles. With real visitors, its centre will show what the room agrees on.
+- **The room's centre is mixed too.** With 36 visitors of six kinds, the room's 40 longest-held images take in all four categories. With real visitors, its centre will show what the room agrees on.
 
-**The room, live.** `/all` is the collective page; the separate gallery (`/mosts`) is gone. It opens with two stages built the same way for everyone together, and neither is ever still:
-- **The room's map** loops: the CLIP map, reshuffled by what the room looked at longest, the room's most beside it, then back to the map.
-- **The room's composite** loops: the reshuffled map, cut into the room's composite, held, then back.
+**The room, live.** `/all` is the collective page. It opens with two stages built the same way for everyone together. Neither is ever still, and neither goes back to the original map unless the page is reloaded:
 
-Every 20 seconds both check for new sessions; when there are some, they move on from where they are to the new arrangement, with no jump or reload. Each stage has a full-screen button, so the two can be projected on the wall during the presentation. Under each stage is its history: the room's map and composite as still images after every 10 sessions, and now, each with a download link.
+- **The room's map** starts as the mosaic and reshuffles into the room's map. From then on it moves from one version of the room to the next: the room after the first session, after a few more, and so on up to now, with the room's most in the corner. Then it starts again from the earliest of those versions, never from the original map. A **revert to original map** button shows the mosaic again and holds it until it is pressed a second time.
+- **The room's composite** starts as the mosaic and is cut straight into the room's composite. After that it goes from composite to composite through the same steps: the old pieces stay while the new ones fly out from among them to their places.
+
+Every 20 seconds both stages check for new sessions. When there are some, they move on from where they are, with no jump or reload. The room is recomputed after **every** session (it was every 10).
+
+For projecting, each stage has its own full-screen button, and one more button shows **both side by side in one full screen** (Figure 24).
+
+Below the stages the page goes: a short written reading of the room (in two columns), the room's most and composite, then **the room over time**. This is one horizontal strip along a time line, with one card per session: the room's map and composite as they were after that session, each with a download link. The newest card is on the right, and the strip scrolls sideways; it is not a grid. At the end of the page comes the RankNet row (section L), then the bar charts.
 
 ![](figures/24_room_live.png)
 
-*Figure 24. The room live on `/all`, with the 36 simulated visitors: the reshuffled map with the room's most beside it (left) and the room's composite (right).*
+*Figure 24. `/all` in the side-by-side full screen, with the 36 simulated visitors and the real sessions: the room's map as a grid (left) and the room's composite (right).*
 
 ## K. First data: the team's pilot sessions
 
-This data comes from the `/admin` export of 14 December: 14 sessions by 4 people on the team (P1–P4), with 2,705 images shown and 1,468 attention events. All are pilot sessions, most marked as tests. **All of them ran on the old 3 × 6 grid without batches**, so they show how the piece behaves, not how the new settings do. Names are in the export and are left out here. The numbers come from `analysis/session_data.py`.
+This data comes from the `/admin` export of 14 December: **24 sessions by 5 people on the team** (P1–P5), with 3,359 images shown and 2,113 attention events. All are pilot sessions, most marked as tests. S1–S20 ran on the old 3 × 6 grid without batches. **S21–S24 are the first sessions on the new settings**: 2 × 5 (278 px tiles), the "Keep going?" prompt, two with the mouse and two with gaze. Names are in the export and are left out here. The numbers come from `analysis/session_data.py`.
 
 ![](figures/19_sessions.png)
 
 *Figure 19. Every session: how long it ran, how many images it showed, and the share of them that were kept (looked at for at least 300 ms). Diamonds are gaze; hollow markers are sessions that were never ended (the tab was closed).*
 
-**Sessions.** 8 of 14 sessions ended properly: 6 by the visitor, 1 at the 5-minute cap and 1 after the visitor stopped interacting. The other 6 were short tests whose tab was closed. The comparisons below use the 10 sessions that showed at least 90 images (S1–S10: 7 mouse, 3 gaze).
+**Sessions.** 15 of 24 sessions ended properly: 8 by the visitor, 4 at the "Keep going?" prompt, 2 at the 5-minute cap and 1 after the visitor stopped interacting. The other 9 were short tests whose tab was closed, most within a few seconds. The comparisons below use the 12 sessions that showed at least 90 images (S1–S10, S23 and S24: 7 mouse, 5 gaze).
 
 **The new timing is visible in the data.** An image nobody looks at stayed on the board 2.3 s in S1 and S2 (1 s grace + 1 s fade) and 4.3 s from S3 on (2 s + 2 s). The data shows exactly the setting each session ran with (Figure 22).
 
+**Bigger tiles, much more attention.** The four 2 × 5 sessions kept **52 %** of the images they showed, with the mouse (51 %) and with gaze (52 %) alike. The nine full 3 × 6 sessions kept 12 % (mouse 11 %, gaze 16 %). Both settings use the same 2 s + 2 s timing, so the difference comes from the grid: 10 large tiles instead of 18 smaller ones. This is the clearest effect in the data, but all four 2 × 5 sessions are by one person, who knew the piece well. It needs visitors to confirm it.
+
 ![](figures/20_kept_by_category.png)
 
-*Figure 20. Left: the share of shown images that were kept, by category and input (the numbers in the bars are images shown). Right: median dwell on kept images.*
+*Figure 20. Left: the share of shown images that were kept, by category and input (the numbers in the bars are images shown). Right: median dwell on kept images. Gaze includes the two 2 × 5 gaze sessions, which keep much more.*
 
-**Mouse vs gaze.** Gaze keeps more images (16 % of those shown, against 10 % with the mouse) and holds them longer (median look 0.49 s against 0.20 s). With a mouse the cursor rests on one tile and crosses others in one or two frames (the spikes at 17 and 33 ms in Figure 21). The eyes are always on something, and the gaze point is smoothed, so every look lasts longer.
+**Mouse vs gaze.** Gaze keeps more images and holds them longer: the median look is 0.47 s with gaze against 0.20 s with the mouse. With a mouse the cursor rests on one tile and crosses others in one or two frames (the spikes at 17 and 33 ms in Figure 21). The eyes are always on something, and the gaze point is smoothed, so every look lasts longer.
 
-**Categories.** With the mouse, art was kept more often than news and ads (12 % against 8 %), and kept ads were held shortest (0.41 s median against about 0.65 s). With gaze the order flips: ads were kept most (22 %). That rests on 3 gaze sessions, so it is a question for the real sessions, not a finding. The text images (news and text-heavy ads) were kept less than visual ones with the mouse (7.6 % against 10.7 %) but about the same with gaze (15.7 % against 16.5 %).
+**Categories.** With the mouse, art was kept more often than news and ads (11–12 % against 8 %). With gaze the order changes: ads 32 %, modern art 30 %, historic art 28 % and news 21 %. News is kept least with both inputs. **Reading against looking:** with the mouse, text images (news and text-heavy ads) were kept less than pictures (7.6 % against 10.7 %) and looked at more briefly (median 0.45 s against 0.59 s). With gaze, text was kept a little more (31 % against 26 %) and for the same time (0.70 s against 0.68 s). So reading does not take longer here, but the site now weighs dwell by zone anyway (section E), so a difference would not skew the most.
 
 ![](figures/21_looks_and_switching.png)
 
 *Figure 21. Left: how long each look at a single tile lasted (log scale). The dashed line is the 300 ms needed to keep an image. Right: per session, how often attention moved to a new tile against the share kept.*
 
-**Restless viewing keeps more.** Sessions where attention moved more often kept more images. To keep an image you have to go to it, so a still cursor lets the whole board fade. S5 is the exception: it moved very often (206 changes a minute) without keeping proportionally more, which looks like sweeping the mouse across the grid.
+**Restless viewing keeps more.** Sessions where attention moved more often kept more images (Spearman ρ = 0.81 over the 12 full sessions). To keep an image you have to go to it, so a still cursor lets the whole board fade.
 
-**Rescues.** Images are often saved only once they start to fade. 7.5 % of all images shown were looked at while fading, and **53 % of kept images were rescues**. The fade works as a call for attention, which is the point of the piece.
+**Rescues.** Images are often saved only once they start to fade. 9.5 % of all images shown were looked at while fading, and **49 % of kept images were rescues**. The fade works as a call for attention, which is the point of the piece.
 
-**First look.** A kept image was first looked at a median of 1.3 s (mouse) or 1.6 s (gaze) after it appeared, well inside the new 2 s grace.
+**First look.** A kept image was first looked at a median of 1.3 s (mouse) or 1.4 s (gaze) after it appeared, well inside the 2 s grace.
 
-**Within a session.** In 7 of 10 sessions, fewer images were kept in the last third than in the first: S8, for example, fell from 25 % to 3 %. Visitors seem to settle on what they already hold and let new images go. Kept images stay on the board, so attention also has fewer new tiles to go to.
+**Within a session.** In 8 of 12 sessions, fewer images were kept in the last third than in the first: S8, for example, fell from 25 % to 3 %. Visitors seem to settle on what they already hold and let new images go. Kept images stay on the board, so attention also has fewer new tiles to go to.
 
 ![](figures/22_time_on_board.png)
 
 *Figure 22. How long images stayed on the board. Images nobody looked at form two sharp peaks: 2.3 s under the old timing and 4.3 s under the new. Kept images stay much longer (the last bar collects everything over 40 s).*
 
-**Gaze accuracy in use.** The three gaze sessions measured errors of 104–153 px on tiles of 206–276 px, that is 0.50–0.58 of a tile width. This is just under the 0.6 limit and worse than the 0.3 measured on Yolanda's laptop. Gaze works, but only just, at 3 × 6; bigger tiles (two rows, or a large screen) would give it more room.
+**Gaze accuracy in use.** The five gaze sessions measured errors of 102–153 px. On the 3 × 6 tiles (206–276 px) that is 0.50–0.58 of a tile width, just under the 0.6 limit. On the 2 × 5 tiles (278 px) it is 0.37–0.40, well inside it. Two rows give gaze the room it needs.
 
-**Limits.** This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 34 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers. The real test is visitors on the new settings: 2 × 5, 2 s + 2 s, and batches.
-
+**Limits.** This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 134 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers. The new settings have only four sessions so far, all by one person.
 
 ## L. Can a RankNet predict attention?
 
 The question: could a RankNet, trained on what people kept and what they let fade, predict which images they would have been drawn to, including images they were never shown? And where on the map does predicted attention differ from observed attention?
 
-**Pairs, not labels.** Inside one session, an image that was kept beats an image that faded while both were on the board at the same time, in the same batch (text or visual). Among kept images, one held at least twice as long beats the other. Comparing only images that were on the board together cancels out timing, position and the difference between reading and looking. The 9 pilot sessions with enough data give 7,708 pairs. Each image is its CLIP vector. The score head is the one from our Week 9 RankNet (512 → 128 → 64 → 1), trained so that P(a beats b) = sigmoid(score a − score b); each result is the average of 5 runs. The simulated visitors are never used, because they were made by our own rule and a model would only learn that rule back. Script: `analysis/ranknet.py`.
+**Pairs, not labels.** Inside one session, an image that was kept beats an image that faded while both were on the board at the same time, in the same batch (text or visual). Among kept images, one held at least twice as long beats the other. Comparing only images that were on the board together cancels out timing, position and the difference between reading and looking. The 14 pilot sessions with enough data (all 24 sessions of the 14 December export, minus the short ones) give 9,286 pairs. Each image is its CLIP vector. The score head is the one from our Week 9 RankNet (512 → 128 → 64 → 1), trained so that P(a beats b) = sigmoid(score a − score b); each result is the average of 5 runs. The simulated visitors are never used, because they were made by our own rule and a model would only learn that rule back. Script: `analysis/ranknet.py`.
 
 Three tests, all on data the model did not train on:
 
@@ -269,18 +305,49 @@ Three tests, all on data the model did not train on:
 
 ![](figures/27_ranknet_predicted_vs_observed.png)
 
-*Figure 27. Test C: for the 372 images shown at least twice, the predicted score (from a model that never trained on the image) against how often the image was actually kept.*
+*Figure 27. Test C: for the 530 images shown at least twice, the predicted score (from a model that never trained on the image) against how often the image was actually kept.*
 
 ![](figures/28_ranknet_cloud.png)
 
 *Figure 28. Observed against predicted attention on the CLIP map. Size: predicted attention (final model, all sessions). Solid: shown and kept; hollow: shown, never kept; grey: never shown. M marks the never-shown images it ranks highest ("missed"), S the images kept at least half the time that it ranks lowest ("surprises").*
 
-**Result: with the pilot data it predicts at chance.**
+**Result: a little better than chance, not yet reliably.**
 
-- **A.** The linear RankNet orders 54 % of a new visitor's pairs correctly and the full RankNet 52 %, against 51 % for the CLIP target and 47 % for category keep rates. Sessions range from 38 % to 64 %.
-- **B.** Within a session, nothing beats chance either: 48 % for the room's RankNet, 50 % for the visitor's own first half, 53 % for both together.
-- **C.** For images it never trained on, the predicted score is unrelated to how often an image was kept (Spearman ρ = −0.02, p = 0.68).
+- **A.** The linear RankNet orders 56 % of a new visitor's pairs correctly and the full RankNet 53 %, against 49 % for the CLIP target and 48 % for category keep rates. The linear model is above chance for 9 of 14 sessions and the full one for 10, but across sessions neither is significant (Wilcoxon p = 0.07 and 0.08). Sessions range from 42 % to 74 %.
+- **B.** Within a session, the room's RankNet gets 55 % of the second half right, the visitor's own first half 50 %, and both together 56 % (p = 0.10 and 0.09).
+- **C.** For images it never trained on, the predicted score is still unrelated to how often an image was kept (Spearman ρ = 0.03, p = 0.53, 530 images).
 
-That is a finding, not a failure of the method. 14 sessions by 4 people who built the piece, mostly testing features rather than looking, do not hold a taste that CLIP content can explain. Pairs are also noisy: an image that faded may never have been noticed, not rejected, especially with the mouse.
+With 9 pilot sessions it was at chance (52–54 %). With 14 it moves up a little, in the direction a real effect would. Still, 14 sessions by 5 people who built the piece cannot settle it, and pairs are noisy: an image that faded may never have been noticed, not rejected.
 
-**What it would take.** The pipeline is ready for real visitors and reruns on a new `/admin` export. If a model beats chance on held-out sessions, Figure 28's "missed" images (what the room would have kept but never saw) and "surprises" (what people kept that CLIP cannot explain) become meaningful, and the same scores could enter the results animation as one more phase, the map re-sorted by predicted attention. Until then, Figure 28 shows the method, not a result, and the list of missed and surprising images (`analysis/figures/29_ranknet_missed_surprises.png`) stays out of the report.
+**On the site.** A small RankNet now runs on the site itself, in the browser. It is the linear version, because that did best in test A. It learns one weight per CLIP dimension from pairs in the data: a kept image beats a faded one shown in the same zone. Then it ranks the 1,000 found images, which nobody is ever shown.
+
+- **Your results** end with **"What you might have been drawn to"**: six found images, from a model trained only on that visitor's session.
+- **`/all`** shows **"What the room might be drawn to next"**: six found images, from a model trained on every session.
+
+Each says how it was tested: it is trained on 80 % of the images and checked on pairs among the other 20 %, and the share it got right is printed, with "read these as a guess" when it is under 58 %. It trains in well under a second (`src/ranknet.js`, with tests in `src/ranknet.test.js`).
+
+**What it would take.** The pipeline reruns on each new `/admin` export. If the models beat chance clearly on held-out sessions, Figure 28's "missed" images (what the room would have kept but never saw) and "surprises" (what people kept that CLIP cannot explain) become meaningful. Until then, Figure 28 shows the method, not a result, and the list of missed and surprising images (`analysis/figures/29_ranknet_missed_surprises.png`) stays out of the report.
+
+## M. What catches attention within each category
+
+Categories are coarse: "news" holds a fire on page one and a basketball score. To see what catches attention *within* a category, every grid image now has a **kind** (`scripts/embeddings/kinds.py`, saved in `public/cloud/kinds.json`):
+
+- **Ads:** the product, from the MAdVerse metadata (food, electronics, drinks, cosmetics and so on).
+- **Modern art:** the WikiArt style (Expressionism, Art Nouveau, Minimalism and so on).
+- **Historic art:** the medium, from the Art Institute of Chicago metadata (print, drawing and watercolour, textile, photograph and so on).
+- **News:** the subject of the front page. There is no metadata for this, so CLIP chooses among ten fixed subjects ("a newspaper front page about politics, an election or government", "… sports", "… a fire, flood, storm or disaster", and so on). A front page carries many stories, so this label is approximate: it mostly follows the lead photo.
+
+For each kind with at least 15 appearances, Figure 30 shows the share kept, with a 95 % interval from resampling whole sessions (looks within one session are not independent).
+
+![](figures/30_within_category.png)
+
+*Figure 30. Within each category, the share of appearances kept, by kind (all 24 sessions). The dashed line is the whole category; the number after each kind is how often it appeared. p is a χ² test of whether the kinds differ.*
+
+- **Modern art: minimalism and Art Nouveau hold the eye; cubism and pop art do not.** Minimalism was kept 42 % of the time, Art Nouveau 26 %, against 20 % for modern art overall. Cubism (9 %), pop art (8 %) and analytical cubism (0 of 18) were kept least. This is the only category where the kinds clearly differ (χ² p = 0.004). Even so, the intervals are wide and minimalism appeared only 26 times. One guess: a few calm, large shapes are easy to take in during a short look, while dense, broken-up surfaces are not.
+- **Historic art: textiles first, photographs last.** Textiles were kept 28 % of the time, drawings and watercolours 20 %, prints 18 % and photographs 10 % (p = 0.13). Colour and pattern seem to beat monochrome on paper. This fits the segmentation (section F), where prints are mostly blank paper with fine lines.
+- **News: health and science first, sports last.** Front pages led by health and science were kept 18 % of the time, against 13 % for news overall; sports were kept least (6 %). The differences are within noise (p = 0.59), and the subjects are CLIP's approximate reading.
+- **Ads: food and clothing first, cosmetics and banks last.** Food (25 %) and body wear (24 %) ads were kept most; cosmetics (12 %), vehicles (13 %) and banks (16 %) least. Also within noise (p = 0.57).
+
+**On the site.** The written readings now name the kinds. For a visitor: "Within each kind of image, what held you: in modern art, expressionism (3 of the 5 you kept) …". For the room: "Within each category, what catches attention most: modern art, minimalism (42 % kept, against 20 % for all modern art) …". Both are updated live, with the same 15-appearance minimum for the room.
+
+**Limits.** 24 pilot sessions are not enough to rank kinds with confidence; only the modern-art result passes a test, and that test treats every look as independent. The same analysis reruns on each new `/admin` export.
