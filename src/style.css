@@ -200,3 +200,17 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .sim-toggle { white-space: nowrap; cursor: pointer; }
 .sim-note { white-space: nowrap; font-style: italic; }
 .sim-toggle input { margin: 0 3px 0 0; vertical-align: -1px; }
+
+/* animated map stages (atlasStage.js) */
+.stage { margin: 1.5rem 0; }
+.stage-box { position: relative; background: #fff; }
+.stage-box canvas { display: block; width: 100%; aspect-ratio: 1 / 1; }
+.stage-box:fullscreen { display: flex; align-items: center; justify-content: center; }
+.stage-box:fullscreen canvas { width: 100vw; height: 100vh; aspect-ratio: auto; }
+.stage-exit { display: none; position: absolute; right: 12px; top: 12px; font: inherit; font-size: 12px; background: #fff; border: 1px solid #161514; padding: 4px 8px; cursor: pointer; opacity: .5; }
+.stage-box:fullscreen .stage-exit { display: block; }
+.stage-exit:hover { opacity: 1; }
+.stage-tools { margin: .4rem 0 0; }
+.stage-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+.stage-pair .stage { margin: 0 0 1.5rem; }
+@media (max-width: 760px) { .stage-pair { grid-template-columns: 1fr; } }

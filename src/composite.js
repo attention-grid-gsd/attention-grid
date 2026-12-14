@@ -106,6 +106,28 @@ function place(it, f, cell, origin) {
   return { gx, gy, gw, gh, bx, by, bw, bh };
 }
 
+// Where each recipe item lands on the grid, in recipe pixels: rect [x, y, w, h], plus the tile
+// drawing (ox, oy, s) that fills it and crop [u, v, w, h], the part of the tile (0–1) the rect shows.
+// Used by drawComposite and by the animations (atlasStage.js), so both agree.
+export function gridPlacements(recipe, fragments) {
+  const size = recipe.size || 1080;
+  const margin = size * 0.07, cell = (size - 2 * margin) / COLS;
+  const X = (gx) => margin + gx * cell;
+  const items = [...recipe.items].sort((a, b) => a.z - b.z);
+  const out = [];
+  items.forEach((it, k) => {
+    const f = fragments.get(it.fragment_id);
+    if (!f) return;
+    const p = place(it, f, cell, margin);
+    const rw = p.gw * cell, rh = p.gh * cell;
+    const s = Math.max(rw / p.bw, rh / p.bh);
+    const ox = X(p.gx) + rw / 2 - (p.bx + p.bw / 2) * s, oy = X(p.gy) + rh / 2 - (p.by + p.bh / 2) * s;
+    out.push({ k, item: it, f, image: f.image, p, rect: [X(p.gx), X(p.gy), rw, rh], ox, oy, s,
+      crop: [(X(p.gx) - ox) / s, (X(p.gy) - oy) / s, rw / s, rh / s], front: k >= items.length - 3 });
+  });
+  return { size, margin, cell, X, items, placements: out };
+}
+
 // ---------------------------------------------------------------- drawing
 
 // recipe: {size, items:[{fragment_id, x, y, scale, rotation, z}]}
@@ -133,24 +155,20 @@ export async function drawComposite(canvas, recipe, fragments, srcFor, { pixelRa
     if (rgb) samples.push({ rgb, weight: 1 + k / items.length });
   });
   const { accent, paper } = moodColours(samples);
+  canvas.mood = { accent, paper };
 
-  const margin = size * 0.07, cell = (size - 2 * margin) / COLS, sub = cell / SUB;
-  const X = (gx) => margin + gx * cell;
+  const { margin, cell, X, placements } = gridPlacements(recipe, fragments);
+  const sub = cell / SUB;
+  const imgOf = new Map(items.map((it, k) => [it, images[k]]));
 
   // 1. Photos: each fragment, its outline rebuilt from half-cell squares, drawn in place.
   g.fillStyle = '#fff';
   g.fillRect(0, 0, size, size);
   const placed = [];
   let drawn = 0;
-  items.forEach((it, k) => {
-    const f = fragments.get(it.fragment_id), img = images[k];
-    if (!f || !img) return;
-    const p = place(it, f, cell, margin);
-    // Map the grid rect back to tile coordinates, keeping the fragment's aspect (cover).
-    const rw = p.gw * cell, rh = p.gh * cell;
-    const s = Math.max(rw / p.bw, rh / p.bh);
-    const ox = X(p.gx) + rw / 2 - (p.bx + p.bw / 2) * s, oy = X(p.gy) + rh / 2 - (p.by + p.bh / 2) * s;
-    const front = k >= items.length - 3;                     // the strongest fragments: whole rectangles
+  for (const { item, f, p, ox, oy, s, front } of placements) {   // front: the strongest, whole rectangles
+    const img = imgOf.get(item);
+    if (!img) continue;
     g.save();
     g.beginPath();
     let any = false;
@@ -160,13 +178,13 @@ export async function drawComposite(canvas, recipe, fragments, srcFor, { pixelRa
         if (front || insidePoly(f.poly, (cx - ox) / s, (cy - oy) / s)) { g.rect(X(p.gx) + i * sub, X(p.gy) + j * sub, sub + 0.5, sub + 0.5); any = true; }
       }
     }
-    if (!any) { g.restore(); return; }
+    if (!any) { g.restore(); continue; }
     g.clip();
     g.drawImage(img, ox, oy, s, s);
     g.restore();
     placed.push(p);
     drawn++;
-  });
+  }
 
   // 2. Duotone: luminance → ink…paper, with a little contrast and grain.
   try {

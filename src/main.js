@@ -206,6 +206,16 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
       const all = await M.allImagesById(images);
       mostView = M.renderMost($('#most'), most, all);
       await logger.saveMost(most);
+
+      // The animated map: reshuffled by what was kept, then cut into the composite (loops; GIF; full screen).
+      import('./atlasStage.js').then(async (S) => {
+        const { splitSession } = await import('./most.js');
+        const sp = splitSession(grid.exposures, settings?.dwellThresholdMs ?? 300);
+        const el = document.createElement('figure');
+        el.hidden = true;
+        $('#most').before(el);
+        S.personalStage(el, { kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most, srcFor: (id) => M.imageUrl(all[id] || { file: '' }) });
+      }).catch((e) => console.warn('map animation', e));
     } catch (e) { console.warn('most failed', e); }
   })();
 

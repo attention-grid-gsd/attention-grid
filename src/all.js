@@ -40,6 +40,10 @@ async function main() {
   const data = mergeStats(res.data, demo);
   const imagesById = byId(images);
 
+  // The room, live: the map and the composite, re-shuffling as sessions come in. Optional.
+  loadSettings(supabase).then((settings) => import('./roomLive.js').then((L) =>
+    L.roomLive($('#live-map'), $('#live-cut'), { supabase, images, includeTest, lambda: settings.mostLambda })))
+    .catch((e) => console.warn('room live', e));
   // The room's most (found + composite). Optional; loads after the stats below.
   loadSettings(supabase).then((settings) => import('./mostView.js').then((M) =>
     M.renderRoomMost($('#room-most'), { supabase, images, includeTest, lambda: settings.mostLambda })))

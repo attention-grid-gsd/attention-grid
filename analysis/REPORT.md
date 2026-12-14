@@ -2,9 +2,9 @@
 
 *Group MYALY · Quantitative Aesthetics · Fall 2026 · draft of 14 December 2026*
 
-This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I). Section J is a first look at attention data from the team's pilot sessions.
+This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I), and section J covers the animated map that shows visitors their results. Section K is a first look at attention data from the team's pilot sessions.
 
-Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17 use **simulated** visitors, run through the site's own code, because no real sessions have used the new features yet.
+Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17 and 23 use **simulated** visitors or test sessions, run through the site's own code, because no real sessions have used the new features yet.
 
 ## A. The piece
 
@@ -61,11 +61,11 @@ Every image is embedded with CLIP ViT-B/32, the same frozen backbone as in our c
 - **Within art, period is a softer line than medium.** Clusters 4 and 5 are modern painting but hold 13–15 % historic works; historic prints and drawings (cluster 2) hold 7 % modern. Historic **objects** (vases, ceramics, cluster 7) form their own group: for CLIP, what a thing is matters more than when it was made.
 - **Each non-art category splits in two.** News splits into two groups of front pages (clusters 1 and 8), and ads into two (clusters 3 and 6), which the archetype rows suggest are mostly-text ads versus product photography. These sub-groups are not in our metadata.
 - **The found pool covers the same ground** (faint marks), so whatever a visitor keeps, there is an unseen image nearby to become their most.
-- The interactive version of this map is the new `/cloud` page (all 1,000 grid images, 12 clusters named by CLIP, optional overlay of the room's attention). With 12 clusters, a few cross categories: sculpture and vases mix historic and modern (68 % / 32 %), some front pages fall in with the ads (8.5 % of that cluster), and ads that use paintings or nudes join a painting cluster (4.6 %). These small crossings are where art and non-art meet.
+- This map is no longer a separate page: it is now the opening frame of every visitor's results and of the room's live view (section J). The `/cloud` page still exists at its address for exploring (12 clusters named by CLIP, optional overlay of the room's attention). With 12 clusters, a few cross categories: sculpture and vases mix historic and modern (68 % / 32 %), some front pages fall in with the ads (8.5 % of that cluster), and ads that use paintings or nudes join a painting cluster (4.6 %). These small crossings are where art and non-art meet.
 
 ## E. Text and visual zones
 
-We read text longer than we look at pictures. In a mixed grid, that makes dwell time on a front page and on a painting hard to compare, and text tiles scattered across the grid pull the eyes around in reading patterns. So the grid now takes turns: the first board is all pictures, the next 15 images are all text, then pictures again, and so on. The grid is never split; the whole board changes kind together, and images a visitor keeps stay on across the switch. (Admin setting: batch size, or the older split into a text column block and a picture block, or off.)
+We read text longer than we look at pictures. In a mixed grid, that makes dwell time on a front page and on a painting hard to compare, and text tiles scattered across the grid pull the eyes around in reading patterns. So the grid now takes turns: the first board is all pictures, the next board is all text, then pictures again, and so on. The grid is never split; the whole board changes kind together, and images a visitor keeps stay on across the switch. (Admin setting: batch size, or the older split into a text column block and a picture block, or off.)
 
 ![](figures/10_text_scores.png)
 
@@ -75,7 +75,7 @@ We read text longer than we look at pictures. In a mixed grid, that makes dwell 
 
 ![](figures/11_zone_layout.png)
 
-*Figure 11. Zones as batches: the whole 3 × 5 grid shows a batch of visual images, then a batch of text images, then visual again. Outlined tiles were kept and stay on the board.*
+*Figure 11. Zones as batches (shown on 3 × 5): the whole grid shows a batch of visual images, then a batch of text images, then visual again. Outlined tiles were kept and stay on the board.*
 
 In the grid, 303 of 1,000 tiles are text: all 250 news pages, 40 ads and 13 artworks (illustrated broadsheets, pages, printed fabrics). The found pool is labelled the same way (250 news, 36 ads, 3 artworks). Because batches alternate, about half of all new images are text, against about 30 % under the old random mix. The category balance now depends on the zone setting, which every session records.
 
@@ -112,6 +112,15 @@ Most fragments are small: the majority cover under 6 % of the tile. Composites a
 
 **Composite.** The fragments of the kept images, ranked by similarity to v. 12 to 24 are chosen by maximal marginal relevance (relevance minus 0.3 × similarity to fragments already chosen), so one motif can't fill the canvas. The best are biggest, central and on top; weaker ones smaller, outward and behind, on a golden-angle spiral with a jitter seeded by the session id. Only the recipe is saved; any page redraws the same picture from the original tiles.
 
+**The look of the composite.** The composite is drawn as a Swiss-grid collage, after printed editorial collage:
+
+- **Grid.** Everything snaps to a 12 × 12 grid, and each fragment's outline is rebuilt from half-cell squares, so the edges are cut, not traced. The three strongest fragments are kept as whole rectangles.
+- **Duotone.** The photos are printed as a duotone, ink on paper.
+- **Colour.** One accent colour comes from the fragments themselves: their average hue, weighted by saturation and rank. The colour follows the mood of what was kept (sepia engravings give ochre, a feed of blue news pages gives blue), and the paper is a pale tint of the same hue.
+- **Collage marks.** Accent blocks laid over the photos, a few ink and paper blocks, squares displaced by one cell, circles, hairlines on the grid, and small numbers taken from the recipe (fragment and image counts, grid positions, the hue).
+
+The style lives in the renderer, not in the saved recipe, so composites saved earlier are drawn the same way. Figures 15 and 16 are rendered by the site's own code in a browser (`analysis/render_composites.py`).
+
 ![](figures/15_most_walkthrough.png)
 
 *Figure 15. One simulated visitor, step by step: what was kept (with dwell), the found most and runner-ups (never shown in the grid), made of, and the composite.*
@@ -144,18 +153,40 @@ One finding changed our plan. The tiles are square and sized to fit the window, 
 
 | Setting | Before | Now | Why |
 |---|---|---|---|
-| Grid | 3 × 6 (18 tiles) | 3 × 5 (15 tiles) | fewer, calmer; bigger in full screen (gaze) |
+| Grid | 3 × 6 (18 tiles) | 2 × 5 (10 tiles; 3 × 5 with `?rows=3`) | biggest tiles that still fill a laptop screen: 278 px against 223 px in a 1440 × 780 window, which gaze needs (section K) |
 | Grace before an unseen image fades | 1 s | 2 s | time to glance |
 | Fade | 1 s | 2 s | time to rescue an image |
 | Session length | end after 60 s, auto-end at 5 min | "Keep going?" every 45 s; no answer in 15 s ends it; 5 min cap | short default visits, opt-in to longer ones |
 | Zones | none | batches: a whole board of visual images, then a whole board of text images | compare reading and looking without splitting the grid |
 | The Most | none | λ = 0.5 | |
+| Simulated visitors | none | public pages include them, always labelled; `/admin` can turn them off; internal pages (`?test=1`) have a checkbox | show the piece full while real data is thin |
 
 ![](figures/02_tile_timing.png)
 
-Sessions store the settings they ran with, so sessions from before and after the change can be separated in the analysis. Batches also change the mix: about half of all new images are text, against about 30 % under the old random mix.
+Sessions store the settings they ran with, so sessions from before and after the change can be separated in the analysis. Batches also change the mix: about half of all new images are text, against about 30 % under the old random mix. With 2 × 5, one board, and so one batch, is 10 images.
 
-## J. First data: the team's pilot sessions
+## J. The map, reshuffled: results as an animation
+
+The CLIP map (section D) is now part of what everyone sees. At the end of a session the results open with an animation that loops:
+
+1. **The map.** All 1,000 grid images in their CLIP positions.
+2. **Reshuffled by you.** Every image moves to a spiral ordered by similarity to the visitor's most: the images most like what they kept gather in the centre, the least like it end at the edge. Kept images grow with their dwell; images they let fade shrink and dim.
+3. **Your most** appears in the centre.
+4. **Cut.** The images behind the composite enlarge, crop to their fragments' grid rectangles (turning grey as they go) and move into place while the rest of the map fades. The finished collage is drawn over them.
+
+The visitor can watch it full screen and save it as a GIF (rendered in the browser with `gifenc`, about 25 seconds and a few MB). The shared results link (`/r/…`) shows the same animation.
+
+![](figures/23_map_animation.png)
+
+*Figure 23. Six frames of one test session's loop: the map, the reshuffle, the most in the centre, the cut, the arranged pieces, the finished composite.*
+
+**The room, live.** `/all` now opens with two stages built the same way for everyone together: the room's map reshuffled around the room's most, and the same map cut into the room's composite. They check for new sessions every 20 seconds. When one arrives, both move from where they are to the new arrangement; nothing jumps or reloads. Each stage has a full-screen button, so the two can be projected on the wall during the presentation.
+
+![](figures/24_room_live.png)
+
+*Figure 24. The room live on `/all`, with the 36 simulated visitors: the reshuffled map with the room's most in the centre (left) and the room's composite (right).*
+
+## K. First data: the team's pilot sessions
 
 This data comes from the `/admin` export of 14 December: 14 sessions by 4 people on the team (P1–P4), with 2,705 images shown and 1,468 attention events. All are pilot sessions, most marked as tests. **All of them ran on the old 3 × 6 grid without batches**, so they show how the piece behaves, not how the new settings do. Names are in the export and are left out here. The numbers come from `analysis/session_data.py`.
 

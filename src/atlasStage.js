@@ -1,0 +1,324 @@
+// The animated map: all 1,000 grid images on their CLIP map (public/cloud), reshuffled by what someone kept,
+// then cut into their composite. Used for each visitor's results (a loop, with full screen and "save as
+// GIF") and live on /all for the room (re-shuffles as sessions come in; full screen for projection).
+//
+// Everything is a sprite with a state {x, y, w, h, a, c, z, d} in world units (0–1 of a centred square):
+//   thumb  an image from the CLIP atlas (or its full tile once it is drawn large)
+//   piece  a tile image, cropped from the whole image (c = 0) to one fragment's grid rect (c = 1)
+//   image  a whole image (the found most)
+//   canvas the finished composite (drawn by composite.js)
+// A pose is a set of sprite states; the stage moves between poses with eased, staggered transitions.
+import { loadImage, drawComposite, gridPlacements } from './composite.js';
+import { loadFragments, loadImageEmbeddings } from './embeddings.js';
+import { dot } from './most.js';
+
+const BASE_W = 0.03;                      // thumbnail size on the map (world units)
+const PAD = 0.05;
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const lerp = (a, b, t) => a + (b - a) * t;
+const INK = '#161514';
+
+let atlasP = null;
+export function loadAtlas() {
+  return (atlasP ||= (async () => {
+    const layout = await fetch('/cloud/layout.json').then((r) => (r.ok ? r.json() : null));
+    if (!layout) return null;
+    const atlas = await loadImage('/cloud/' + layout.atlas.file);
+    if (!atlas) return null;
+    return { layout, atlas, items: layout.items, byId: new Map(layout.items.map((it) => [it.id, it])) };
+  })().catch(() => null));
+}
+
+// ---------------------------------------------------------------- poses
+
+const mapXY = (it) => [PAD + (1 - 2 * PAD) * it.x, PAD + (1 - 2 * PAD) * it.y];
+
+export function mapPose(A, caption = '1,000 images, placed by what CLIP sees in them') {
+  const sprites = new Map();
+  for (const it of A.items) {
+    const [x, y] = mapXY(it);
+    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x, y, w: BASE_W, h: BASE_W, a: 1, c: 0, z: 0, d: 0 });
+  }
+  return { sprites, bg: 0, caption };
+}
+
+// Reshuffle around a target vector: every image is re-placed on a spiral (golden angle) in order of
+// similarity, so the images most like it gather in the centre and the least like it end at the edge.
+// kept: Map<id, weight>; letGo: Set<id>; shown: Set<id> (optional).
+export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set(), shown = null, caption }) {
+  const sims = A.items.map((it) => {
+    const v = vectors?.get(it.id);
+    return { it, s: v && vec ? dot(v, vec) : 0 };
+  });
+  const order = [...sims].sort((a, b) => b.s - a.s || (a.it.id < b.it.id ? -1 : 1));
+  const rank = new Map(order.map((x, i) => [x.it.id, i]));
+  const N = order.length, golden = Math.PI * (3 - Math.sqrt(5));
+  const maxW = Math.max(1, ...kept.values());
+  const sprites = new Map();
+  for (const { it } of sims) {
+    const i = rank.get(it.id), rf = i / (N - 1);
+    const ang = i * golden, r = 0.46 * Math.sqrt((i + 0.5) / N);
+    let w = BASE_W, a = 0.85, z = 1;
+    if (kept.has(it.id)) { w = BASE_W * (1.8 + 2.6 * Math.sqrt(kept.get(it.id) / maxW)); a = 1; z = 10 + kept.get(it.id) / maxW; }
+    else if (letGo.has(it.id)) { w = BASE_W * 0.7; a = 0.28; z = 0; }
+    else if (shown && !shown.has(it.id)) { w = BASE_W * 0.85; a = 0.55; }
+    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: 0.5 + r * Math.cos(ang), y: 0.5 + r * Math.sin(ang), w, h: w, a, c: 0, z, d: rf * 0.4 });
+  }
+  return { sprites, bg: 0, caption };
+}
+
+export function withMost(pose, mostImg, caption) {
+  const sprites = new Map(pose.sprites);
+  if (mostImg) sprites.set('most', { kind: 'image', ref: mostImg, x: 0.5, y: 0.5, w: 0.2, h: 0.2, a: 1, c: 0, z: 50, d: 0 });
+  return { ...pose, sprites, caption: caption ?? pose.caption };
+}
+
+// Everything needed to cut a composite: placements, loaded tile images, the finished picture.
+export async function prepareCollage(recipe, srcFor) {
+  if (!recipe?.items?.length) return null;
+  const fr = await loadFragments(recipe.fragments_version);
+  if (!fr) return null;
+  const grid = gridPlacements(recipe, fr.items);
+  const imgs = new Map();
+  await Promise.all([...new Set(grid.placements.map((p) => p.image))].map(async (id) => imgs.set(id, await loadImage(srcFor(id)))));
+  const canvas = document.createElement('canvas');
+  await drawComposite(canvas, recipe, fr.items, srcFor);
+  const key = recipe.items.map((i) => i.fragment_id).join('|').slice(0, 64) + recipe.items.length;
+  return { recipe, grid, imgs, canvas, key, paper: canvas.mood?.paper || [235, 232, 226] };
+}
+
+// Pieces sitting exactly on their images' thumbnails in `from` (uncropped): the start of the cut.
+export function preCollagePose(from, col) {
+  const sprites = new Map(from.sprites);
+  sprites.delete('most');
+  for (const p of col.grid.placements) {
+    const t = from.sprites.get('t:' + p.image);
+    const img = col.imgs.get(p.image);
+    if (!img) continue;
+    sprites.set(`p:${col.key}:${p.k}`, { kind: 'piece', ref: { img, crop: p.crop }, x: t?.x ?? 0.5, y: t?.y ?? 0.5, w: t?.w ?? BASE_W, h: t?.h ?? BASE_W, a: t ? 1 : 0, c: 0, z: 100 + p.k, d: 0 });
+  }
+  return { sprites, bg: 0, paper: col.paper, caption: from.caption };
+}
+
+// Pieces enlarged, cropped and arranged on the composite's grid; the map fades away.
+export function collagePose(pre, col, caption = 'cut into fragments and arranged') {
+  const sprites = new Map();
+  const S = col.grid.size;
+  for (const [k, s] of pre.sprites) {
+    if (s.kind === 'thumb') sprites.set(k, { ...s, a: 0, w: s.w * 0.6, h: s.h * 0.6, d: Math.random() * 0.3 });
+  }
+  const n = col.grid.placements.length;
+  for (const p of col.grid.placements) {
+    const key = `p:${col.key}:${p.k}`;
+    if (!pre.sprites.has(key)) continue;
+    const [x, y, w, h] = p.rect;
+    sprites.set(key, { ...pre.sprites.get(key), x: (x + w / 2) / S, y: (y + h / 2) / S, w: w / S, h: h / S, a: 1, c: 1, d: 0.4 * (1 - p.k / n) });
+  }
+  return { sprites, bg: 1, paper: col.paper, caption };
+}
+
+export function finishedPose(collage, col, caption) {
+  const sprites = new Map(collage.sprites);
+  sprites.set('composite:' + col.key, { kind: 'canvas', ref: col.canvas, x: 0.5, y: 0.5, w: 1, h: 1, a: 1, c: 0, z: 1000, d: 0 });
+  return { ...collage, sprites, caption: caption ?? collage.caption };
+}
+
+// ---------------------------------------------------------------- the stage
+
+function blend(A, B, t) {
+  const out = [];
+  const keys = new Set([...A.sprites.keys(), ...B.sprites.keys()]);
+  for (const k of keys) {
+    const a = A.sprites.get(k), b = B.sprites.get(k);
+    const from = a || { ...b, a: 0 }, to = b || { ...a, a: 0 };
+    const d = to.d || 0;
+    const u = ease(Math.min(1, Math.max(0, (t - d) / (1 - d || 1))));
+    out.push({
+      key: k, kind: to.kind, ref: to.ref, z: u < 0.5 ? from.z : to.z,
+      x: lerp(from.x, to.x, u), y: lerp(from.y, to.y, u), w: lerp(from.w, to.w, u), h: lerp(from.h, to.h, u),
+      a: lerp(from.a, to.a, u), c: lerp(from.c, to.c, u),
+    });
+  }
+  return { list: out, bg: lerp(A.bg || 0, B.bg || 0, ease(t)), paper: B.paper || A.paper, caption: t < 0.5 ? A.caption : B.caption, capA: Math.abs(1 - 2 * t) };
+}
+const still = (P) => blend(P, P, 1);
+
+const hires = new Map();   // id → Image, for thumbnails drawn large
+function hiresFor(it, srcFor) {
+  if (!srcFor) return null;
+  if (!hires.has(it.id)) { hires.set(it.id, null); loadImage(srcFor(it.id)).then((i) => hires.set(it.id, i)); }
+  return hires.get(it.id);
+}
+
+export class Stage {
+  constructor(canvas, A, { title = '', srcFor = null } = {}) {
+    this.canvas = canvas; this.A = A; this.title = title; this.srcFor = srcFor;
+    this.seq = null; this.t0 = performance.now(); this.loop = false; this.running = false;
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas);
+    this.resize();
+  }
+
+  resize(w, h) {
+    const dpr = w ? 1 : devicePixelRatio || 1;
+    const r = w ? { width: w, height: h } : this.canvas.getBoundingClientRect();
+    this.W = r.width; this.H = r.height; this.dpr = dpr;
+    this.canvas.width = Math.max(1, Math.round(this.W * dpr)); this.canvas.height = Math.max(1, Math.round(this.H * dpr));
+  }
+
+  // seq: [{pose, dur, hold}] (the first dur is ignored). loop: start again after the last hold.
+  play(seq, { loop = false } = {}) {
+    this.seq = seq; this.loop = loop; this.t0 = performance.now();
+    if (!this.running) { this.running = true; requestAnimationFrame(() => this.tick()); }
+  }
+
+  duration() {
+    return this.seq.reduce((s, x, i) => s + (i ? x.dur : 0) + (Number.isFinite(x.hold) ? x.hold : 0), 0);
+  }
+
+  frameAt(t) {
+    const seq = this.seq;
+    if (this.loop) t %= this.duration();
+    let acc = 0;
+    for (let i = 0; i < seq.length; i++) {
+      if (i) {
+        if (t < acc + seq[i].dur) return blend(seq[i - 1].pose, seq[i].pose, (t - acc) / seq[i].dur);
+        acc += seq[i].dur;
+      }
+      if (t < acc + seq[i].hold) return still(seq[i].pose);
+      acc += seq[i].hold;
+    }
+    return still(seq[seq.length - 1].pose);
+  }
+
+  // The current picture as a pose, to move on from it smoothly (live updates).
+  snapshot() {
+    const f = this.frameAt((performance.now() - this.t0) / 1000);
+    const sprites = new Map();
+    for (const s of f.list) sprites.set(s.key, { ...s, d: 0 });
+    return { sprites, bg: f.bg, paper: f.paper, caption: f.caption };
+  }
+
+  tick() {
+    if (!this.running) return;
+    if (this.seq && this.canvas.isConnected) this.draw(this.frameAt((performance.now() - this.t0) / 1000));
+    requestAnimationFrame(() => this.tick());
+  }
+
+  stop() { this.running = false; this.ro.disconnect(); }
+
+  draw(f, g = this.canvas.getContext('2d'), W = this.W, H = this.H, dpr = this.dpr) {
+    const { atlas, layout } = this.A;
+    const per = layout.atlas.per_row, th = layout.atlas.thumb;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.globalAlpha = 1;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    if (f.bg > 0 && f.paper) { g.globalAlpha = f.bg; g.fillStyle = `rgb(${f.paper.join(',')})`; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    const S = Math.min(W, H) * 0.92, ox = (W - S) / 2, oy = (H - S) / 2;
+    const list = f.list.filter((s) => s.a > 0.01).sort((a, b) => a.z - b.z);
+    for (const s of list) {
+      const w = s.w * S, h = s.h * S, x = ox + s.x * S - w / 2, y = oy + s.y * S - h / 2;
+      g.globalAlpha = Math.min(1, s.a);
+      if (s.kind === 'thumb') {
+        const big = w > 70 && hiresFor(s.ref, this.srcFor);
+        if (big) g.drawImage(big, x, y, w, h);
+        else g.drawImage(atlas, (s.ref.a % per) * th, Math.floor(s.ref.a / per) * th, th, th, x, y, w, h);
+      } else if (s.kind === 'piece') {
+        const { img, crop } = s.ref, iw = img.naturalWidth, ih = img.naturalHeight;
+        // source rect: the whole tile (c = 0) → the fragment's crop (c = 1)
+        const u = lerp(0, crop[0], s.c), v = lerp(0, crop[1], s.c), cw = lerp(1, crop[2], s.c), ch = lerp(1, crop[3], s.c);
+        g.save();
+        try { g.filter = `grayscale(${Math.round(s.c * 100)}%) contrast(${1 + 0.2 * s.c})`; } catch { /* unsupported */ }
+        // keep the crop inside the image; what falls outside stays paper
+        const su = Math.max(0, u), sv = Math.max(0, v), eu = Math.min(1, u + cw), ev = Math.min(1, v + ch);
+        if (eu > su && ev > sv) g.drawImage(img, su * iw, sv * ih, (eu - su) * iw, (ev - sv) * ih, x + ((su - u) / cw) * w, y + ((sv - v) / ch) * h, ((eu - su) / cw) * w, ((ev - sv) / ch) * h);
+        g.restore();
+      } else if (s.kind === 'image') {
+        const img = s.ref, k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+        const sw = w / k, sh = h / k;
+        g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+        g.globalAlpha = Math.min(1, s.a); g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
+      } else if (s.kind === 'canvas') {
+        g.drawImage(s.ref, ox, oy, S, S);
+      }
+    }
+    // caption, bottom left; title top left
+    g.globalAlpha = 1;
+    const fs = Math.max(11, Math.round(S * 0.018));
+    g.font = `${fs}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+    g.fillStyle = INK;
+    if (this.title) g.fillText(this.title.toUpperCase(), ox, oy - fs * 0.6 > fs ? oy - fs * 0.6 : fs * 1.4);
+    if (f.caption) { g.globalAlpha = 0.25 + 0.75 * (f.capA ?? 1); g.fillText(f.caption, ox, Math.min(H - fs * 0.6, oy + S + fs * 1.4)); }
+    g.globalAlpha = 1;
+  }
+
+  // Renders the loop offscreen and encodes a GIF (gifenc). Returns a Blob.
+  async gif({ size = 360, fps = 8, onProgress } = {}) {
+    const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const enc = GIFEncoder();
+    const total = this.duration(), n = Math.ceil(total * fps);
+    for (let i = 0; i < n; i++) {
+      this.draw(this.frameAt(i / fps), g, size, size, 1);
+      const { data } = g.getImageData(0, 0, size, size);
+      const palette = quantize(data, 96);
+      enc.writeFrame(applyPalette(data, palette), size, size, { palette, delay: Math.round(1000 / fps) });
+      if (i % 6 === 0) { onProgress?.(i / n); await new Promise((r) => setTimeout(r)); }
+    }
+    enc.finish();
+    return new Blob([enc.bytes()], { type: 'image/gif' });
+  }
+}
+
+// A figure with the canvas, a caption line and the buttons (full screen, optional GIF).
+export function stageFrame(el, { gif = false, label = '' } = {}) {
+  el.classList.add('stage');
+  el.innerHTML = `<div class="stage-box"><canvas></canvas><button type="button" class="stage-exit">Exit full screen</button></div>
+    <p class="stage-tools small">${label ? `<span>${label}</span> · ` : ''}<button type="button" class="link" data-fs>full screen</button>${gif ? ' · <button type="button" class="link" data-gif>save as GIF</button>' : ''}</p>`;
+  const box = el.querySelector('.stage-box');
+  el.querySelector('[data-fs]').onclick = () => (box.requestFullscreen?.() || box.webkitRequestFullscreen?.());
+  el.querySelector('.stage-exit').onclick = () => document.exitFullscreen?.();
+  return { canvas: el.querySelector('canvas'), gifButton: el.querySelector('[data-gif]') };
+}
+
+// ---------------------------------------------------------------- one visitor
+
+// Loops: map → reshuffled by what they kept → their most → cut into their composite → back.
+// kept: [{id, w}], letGo: ids, shown: ids, most: {most_image_id, most_composite}. Never throws.
+export async function personalStage(el, { kept, letGo, shown, most, srcFor, title = 'Your map' }) {
+  try {
+    const [A, emb] = await Promise.all([loadAtlas(), loadImageEmbeddings()]);
+    if (!A || !emb || !most) return null;
+    const vec = emb.vectors.get(most.most_image_id);
+    const mostImg = await loadImage(srcFor(most.most_image_id));
+    const col = await prepareCollage(most.most_composite, srcFor);
+    const { canvas, gifButton } = stageFrame(el, { gif: true });
+    el.hidden = false;
+    const stage = new Stage(canvas, A, { title, srcFor });
+    const map = mapPose(A);
+    const sh = shufflePose(A, { vec, vectors: emb.vectors, kept: new Map(kept.map((k) => [k.id, k.w])), letGo: new Set(letGo), shown: new Set(shown), caption: 'reshuffled by what you kept and let go' });
+    const seq = [{ pose: map, hold: 1.2 }, { pose: sh, dur: 3, hold: 0.8 }, { pose: withMost(sh, mostImg, 'your most: the image most like what you kept'), dur: 0.8, hold: 1.6 }];
+    if (col) {
+      const pre = preCollagePose(sh, col);
+      const co = collagePose(pre, col, 'enlarged, cropped and arranged');
+      seq.push({ pose: pre, dur: 0.6, hold: 0 }, { pose: co, dur: 3, hold: 0.3 }, { pose: finishedPose(co, col, 'your composite'), dur: 1, hold: 3 });
+    }
+    seq.push({ pose: map, dur: 1.6, hold: 0 });
+    stage.play(seq, { loop: true });
+    if (gifButton) {
+      gifButton.onclick = async () => {
+        const label = gifButton.textContent;
+        gifButton.disabled = true;
+        const blob = await stage.gif({ onProgress: (p) => { gifButton.textContent = `making GIF… ${Math.round(p * 100)} %`; } });
+        gifButton.textContent = label; gifButton.disabled = false;
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'my-map.gif'; a.click();
+      };
+    }
+    return stage;
+  } catch (e) {
+    console.warn('map animation failed', e);
+    return null;
+  }
+}
