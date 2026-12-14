@@ -159,7 +159,7 @@ One finding changed our plan. The tiles are square and sized to fit the window, 
 | Session length | end after 60 s, auto-end at 5 min | "Keep going?" every 45 s; no answer in 15 s ends it; 5 min cap | short default visits, opt-in to longer ones |
 | Zones | none | batches: a whole board of visual images, then a whole board of text images | compare reading and looking without splitting the grid |
 | The Most | none | λ = 0.5 | |
-| Simulated visitors | none | public pages include them, always labelled; `/admin` can turn them off; internal pages (`?test=1`) have a checkbox | show the piece full while real data is thin |
+| Simulated visitors | none | public pages include them without a label (this is a trial, proof-of-concept platform); `/admin` can turn them off; internal pages (`?test=1`) label them and have a checkbox | show the piece full while real data is thin |
 
 ![](figures/02_tile_timing.png)
 

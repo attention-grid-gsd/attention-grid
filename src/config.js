@@ -22,7 +22,7 @@ export const DEFAULTS = {
   zoneLayout: 'batches',   // 'batches': whole grid alternates visual / text batches · 'text-left' | 'text-right': split columns · 'off'
   batchSize: 0,            // images per batch for 'batches' (0 = one full board, rows × cols)
   textCols: 2,             // columns in the text zone (split layouts only)
-  showSimulated: true,     // public /all, /mosts, /cloud include the simulated visitors (always labelled)
+  showSimulated: true,     // public /all, /mosts, /cloud include the simulated visitors (not labelled on public pages)
   mostLambda: 0.5,         // "The Most": how strongly what you let go pushes away (0–1)
   sampler: 'random',
   categoryWeights: { art_historic: 0.25, art_modern: 0.25, news: 0.25, ads: 0.25, other: 0 },
@@ -52,7 +52,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'zoneLayout', type: 'select', options: ['batches', 'text-left', 'text-right', 'off'], label: 'Zones — keep text-heavy images (news, text ads) apart: batches = the whole grid alternates a batch of visual images and a batch of text images' },
   { key: 'batchSize', type: 'number', min: 0, max: 200, step: 1, label: 'Images per batch (0 = one full board)' },
   { key: 'textCols', type: 'number', min: 0, max: 10, step: 1, label: 'Columns in the text zone (split layouts only)' },
-  { key: 'showSimulated', type: 'bool', label: 'Public pages include the simulated visitors (labelled "simulated"; internal ?test=1 pages have their own checkbox)' },
+  { key: 'showSimulated', type: 'bool', label: 'Public pages include the simulated visitors (not labelled; internal ?test=1 pages label them and have their own checkbox)' },
   { key: 'mostLambda', type: 'number', min: 0, max: 1, step: 0.05, label: 'The Most: λ — how strongly what was let go pushes away (0–1)' },
   { key: 'inputMode', type: 'select', options: ['mouse', 'gaze'], label: 'Input — mouse hover, or gaze (webcam eye tracking, visitors calibrate first)' },
   { key: 'gazeEngine', type: 'select', options: ['webgazer', 'iris'], label: 'Gaze engine — only used when Input is gaze' },

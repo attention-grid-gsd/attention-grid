@@ -7,7 +7,7 @@ import { loadManifest } from './images.js';
 import { SUB_LABELS, SUB_ORDER } from './results.js';
 import { allImagesById, compositeCanvas, renderMost, imageUrl, shortCaption, esc, fetchAll, loadMostContext } from './mostView.js';
 import { computeRoomMost, roomHistory } from './most.js';
-import { isDemo, markDemoPage } from './demo.js';
+import { isDemo, markDemoPage, internal } from './demo.js';
 
 const $ = (s) => document.querySelector(s);
 const includeTest = isTestRun();
@@ -81,7 +81,7 @@ function card(m) {
   const most = byId[m.most_image_id];
   const nImg = m.most_composite?.images?.length || 0;
   fig.innerHTML = `<div class="card-pair"><div class="card-comp"></div>${most ? `<img loading="lazy" src="${esc(imageUrl(most))}" alt="${esc(shortCaption(most))}">` : '<div></div>'}</div>
-    <figcaption>${esc(fmtDate(m.started_at))}${nImg ? ` · from ${nImg} image${nImg === 1 ? '' : 's'}` : ''}${m.is_test ? ' · test' : ''}${m.simulated ? ' · simulated' : ''}</figcaption>`;
+    <figcaption>${esc(fmtDate(m.started_at))}${nImg ? ` · from ${nImg} image${nImg === 1 ? '' : 's'}` : ''}${m.is_test ? ' · test' : ''}${m.simulated && internal ? ' · simulated' : ''}</figcaption>`;
   const slot = fig.querySelector('.card-comp');
   slot._draw = () => {
     if (!m.most_composite) return;
@@ -109,7 +109,7 @@ function openDetail(m) {
   const d = $('#detail');
   renderMost($('#detail-body'), m, byId, {
     showRunnerups: true,
-    labels: { most: 'Found most', composite: 'Composite', mostNote: fmtDate(m.started_at) + (m.simulated ? ' · simulated visitor' : ''), compositeNote: 'Assembled only from real fragments of the images this visitor kept.' },
+    labels: { most: 'Found most', composite: 'Composite', mostNote: fmtDate(m.started_at) + (m.simulated && internal ? ' · simulated visitor' : ''), compositeNote: 'Assembled only from real fragments of the images this visitor kept.' },
   });
   if (d.showModal) d.showModal(); else d.setAttribute('open', '');
 }

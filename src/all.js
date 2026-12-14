@@ -5,7 +5,7 @@ import { supabase } from './supabase.js';
 import { isTestRun, loadSettings } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { SUB_ORDER, SUB_LABELS } from './results.js';
-import { isDemo, markDemoPage, mergeStats } from './demo.js';
+import { isDemo, markDemoPage, mergeStats, internal } from './demo.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,7 +54,7 @@ async function main() {
 
   $('#all').innerHTML = `
     <h2>What we kept, what we let disappear</h2>
-    <p class="muted">${data.sessions} session${data.sessions === 1 ? '' : 's'}${demo ? ` (${demo.n_visitors} simulated)` : ''}${includeTest ? ' (including test runs)' : ''} · ${totalShown} images shown.</p>
+    <p class="muted">${data.sessions} session${data.sessions === 1 ? '' : 's'}${demo && internal ? ` (${demo.n_visitors} simulated)` : ''}${includeTest ? ' (including test runs)' : ''} · ${totalShown} images shown.</p>
 
     <h3>Survival by category</h3>
     <p class="muted">Share of appearances that got at least a moment of attention.</p>

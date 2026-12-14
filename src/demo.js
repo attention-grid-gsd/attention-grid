@@ -1,6 +1,7 @@
 // Simulated visitors for presenting, on /all, /mosts and /cloud.
 // They live in public/demo/visitors.json (made by analysis/demo_visitors.mjs), are never written to
-// the database and never appear in exports. Whenever they are included, the page says so.
+// the database and never appear in exports. Public pages don't mention them (this is a trial
+// platform); internal pages label them.
 //
 // Public pages: included unless the team turns them off in /admin ("showSimulated").
 // Internal pages (?test=1): a checkbox in the header includes or excludes them (remembered in this
@@ -9,7 +10,7 @@ import { supabase } from './supabase.js';
 import { isTestRun } from './config.js';
 
 const KEY = 'ag-include-simulated';
-const internal = isTestRun();
+export const internal = isTestRun();
 
 function localChoice() {
   const q = new URLSearchParams(location.search).get('demo');
@@ -78,8 +79,7 @@ export function mergeStats(real, demo) {
   return { ...real, sessions: Number(real.sessions || 0) + demo.n_visitors, by_subcategory: [...subs.values()], top_images: top, forgotten: forg };
 }
 
-// The page header: on internal pages a checkbox; on public pages a plain note whenever simulated
-// visitors are included, so nobody mistakes them for real ones.
+// The page header: on internal pages a checkbox; public pages say nothing.
 export async function markDemoPage() {
   const bar = document.querySelector('header.bar .small');
   const demo = await loadDemo();
@@ -97,12 +97,6 @@ export async function markDemoPage() {
       location.href = u.pathname + u.search;
     };
     bar.append(' · ', label);
-  } else if (demo) {
-    const note = document.createElement('span');
-    note.className = 'sim-note';
-    note.textContent = `includes ${demo.n_visitors} simulated visitors`;
-    note.title = 'Simulated visitors run through the site\'s own code to show how the piece fills up. They are never stored with real sessions.';
-    bar.append(' · ', note);
   }
   return demo;
 }

@@ -7,7 +7,7 @@ import { isTestRun } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { SUB_LABELS, SUB_ORDER } from './results.js';
 import { esc, credit, fetchAll } from './mostView.js';
-import { isDemo, markDemoPage } from './demo.js';
+import { isDemo, markDemoPage, internal } from './demo.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#cloud');
@@ -163,7 +163,7 @@ async function loadAttention() {
     maxDwell = Math.max(1, ...[...attention.values()].map((a) => a.dwell));
     const n = new Set(rows.map((r) => r.session_key)).size;
     const nSim = new Set(rows.filter((r) => r.simulated).map((r) => r.session_key)).size;
-    return `${n} session${n === 1 ? '' : 's'}${nSim ? ` (${nSim} simulated)` : ''}${includeTest ? ' (incl. tests)' : ''}`;
+    return `${n} session${n === 1 ? '' : 's'}${nSim && internal ? ` (${nSim} simulated)` : ''}${includeTest ? ' (incl. tests)' : ''}`;
   } catch (e) {
     console.warn(e);
     return 'The attention overlay isn\'t available yet (database migration not run?).';
