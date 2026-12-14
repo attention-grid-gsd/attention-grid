@@ -95,18 +95,44 @@ async function startSession(displayName) {
   endBtn.disabled = true;
   let ended = false;
 
+  // "Keep going?" every settings.endPromptS seconds (session time). No answer → the session ends.
+  const prompt = $('#prompt');
+  let nextPromptAt = settings.endPromptS > 0 ? settings.endPromptS : Infinity;
+  let nContinues = 0, promptTimer = null;
+  const closePrompt = () => { clearInterval(promptTimer); promptTimer = null; prompt.hidden = true; };
+  const openPrompt = () => {
+    grid.pause();
+    prompt.hidden = false;
+    let left = Math.max(1, Math.round(settings.promptTimeoutS ?? 15));
+    $('#prompt-count').textContent = left;
+    promptTimer = setInterval(() => {
+      left -= 1;
+      $('#prompt-count').textContent = left;
+      if (left <= 0) { closePrompt(); finish('prompt_timeout'); }
+    }, 1000);
+    $('#prompt-go').focus();
+  };
+  $('#prompt-go').onclick = () => {
+    closePrompt();
+    nContinues++;
+    nextPromptAt += settings.endPromptS;
+    grid.resume();
+  };
+  $('#prompt-end').onclick = () => { closePrompt(); finish('prompt'); };
+
   const finish = async (reason) => {
     if (ended) return;
     ended = true;
     clearInterval(tick);
+    closePrompt();
     overlay.hidden = true;
     const durationMs = clock.now();
     grid.stop();
     show('screen-end');
     $('#end-status').textContent = 'Saving…';
-    await logger.endSession(reason, durationMs);
+    await logger.endSession(reason, durationMs, { n_continues: nContinues });
     $('#end-status').textContent = '';
-    showEnd({ sessionId, displayName, grid, durationMs });
+    showEnd({ sessionId, displayName, grid, durationMs, logger });
   };
 
   const tick = setInterval(() => {
@@ -114,10 +140,12 @@ async function startSession(displayName) {
     endBtn.disabled = s < settings.endEnabledAfterS;
     endBtn.title = endBtn.disabled ? `Available after ${settings.endEnabledAfterS} s` : '';
     if (s >= settings.autoEndS) finish('auto');
+    else if (s >= nextPromptAt && prompt.hidden && overlay.hidden && !ended) openPrompt();
   }, 250);
 
   endBtn.onclick = () => finish('user');
   statsBtn.onclick = () => {
+    if (!prompt.hidden) return;
     if (overlay.hidden) { grid.pause(); renderLive(grid, clock); overlay.hidden = false; }
     else { overlay.hidden = true; grid.resume(); }
   };
@@ -149,7 +177,7 @@ function renderLive(grid, clock) {
     <p class="muted">The grid is paused while this is open.</p>`;
 }
 
-async function showEnd({ sessionId, displayName, grid, durationMs }) {
+async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
   const r = computeResults({ exposures: grid.exposures, events: grid.events, cols: settings.cols, durationMs, dwellThresholdMs: settings.dwellThresholdMs });
   let collective = null;
   if (supabase) {
@@ -168,8 +196,23 @@ async function showEnd({ sessionId, displayName, grid, durationMs }) {
   } else {
     qrBox.innerHTML = '<p class="muted">QR code appears once the database is connected.</p>';
   }
+  // The Most (found + composite). Optional: if anything is missing, the end screen stays as it was.
+  let mostView = null;
+  const mostReady = (async () => {
+    try {
+      const M = await import('./mostView.js');
+      const most = await M.computeSessionMost({ sessionId, exposures: grid.exposures, settings });
+      if (!most) return;
+      const all = await M.allImagesById(images);
+      mostView = M.renderMost($('#most'), most, all);
+      await logger.saveMost(most);
+    } catch (e) { console.warn('most failed', e); }
+  })();
+
   $('#save-png').onclick = async () => {
-    const blob = await posterPng(r, { imagesById, tileUrl, name: displayName, title: settings.title });
+    await mostReady;
+    if (mostView?.canvas) await mostView.canvas.ready.catch(() => {});
+    const blob = await posterPng(r, { imagesById, tileUrl, name: displayName, title: settings.title, most: mostView });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'my-attention.png'; a.click();
   };
   $('#again').onclick = () => location.reload();

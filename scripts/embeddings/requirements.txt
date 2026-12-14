@@ -1,0 +1,9 @@
+# CLIP embeddings (Part A). Python 3.10+.
+# CPU:    pip install -r scripts/embeddings/requirements.txt
+# NVIDIA GPU (much faster): first install torch from the CUDA index, e.g.
+#         pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+torch>=2.2
+torchvision>=0.17
+open_clip_torch>=2.24
+numpy>=1.26
+pillow>=10.0

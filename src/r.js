@@ -30,6 +30,21 @@ async function main() {
   const collective = coll?.sessions ? collectiveSurvival(coll) : null;
   renderResults($('#results'), r, { imagesById, tileUrl, collective, name: session.display_name });
 
+  // The Most: the saved result, or (sessions that ended without saving one) computed here for display only.
+  let mostView = null;
+  const mostReady = (async () => {
+    try {
+      const M = await import('./mostView.js');
+      let most = session.most_image_id ? {
+        most_image_id: session.most_image_id, most_runnerups: session.most_runnerups,
+        most_made_of: session.most_made_of, most_composite: session.most_composite,
+      } : await M.computeSessionMost({ sessionId: session.id, exposures, settings });
+      if (!most) return;
+      const all = await M.allImagesById(images);
+      mostView = M.renderMost($('#most'), most, all);
+    } catch (e) { console.warn('most failed', e); }
+  })();
+
   const credits = r.collection.map((c) => imagesById[c.image_id]).filter(Boolean)
     .map((i) => `<li>${esc(i.credit || [i.creator || i.brand || i.outlet, i.title, i.date, i.source].filter(Boolean).join(', '))}</li>`).join('');
   if (credits) $('#credits').innerHTML = `<p>Image credits</p><ul>${credits}</ul>`;
@@ -37,7 +52,9 @@ async function main() {
   const btn = $('#save-png');
   btn.hidden = false;
   btn.onclick = async () => {
-    const blob = await posterPng(r, { imagesById, tileUrl, name: session.display_name, title });
+    await mostReady;
+    if (mostView?.canvas) await mostView.canvas.ready.catch(() => {});
+    const blob = await posterPng(r, { imagesById, tileUrl, name: session.display_name, title, most: mostView });
     const file = new File([blob], 'my-attention.png', { type: 'image/png' });
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file], title }); return; } catch { /* fall through to download */ }

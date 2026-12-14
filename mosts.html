@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mosts · Art Is All You Need</title>
+</head>
+<body>
+  <section class="page">
+    <header class="bar"><span class="title" data-title>Art Is All You Need</span><span class="small"><a href="/all">everyone</a> · <b>mosts</b> · <a href="/cloud">cloud</a></span></header>
+    <div class="wrap wide">
+      <h2>Mosts</h2>
+      <p class="muted small">Every visitor's composite and found most, newest first. Names are never shown.</p>
+      <form id="filters" class="filters small">
+        <label>Category <select id="f-cat"><option value="">all</option></select></label>
+        <label>Era <select id="f-era"><option value="">all</option></select></label>
+        <label>Region <select id="f-region"><option value="">all</option></select></label>
+        <label>From <input id="f-from" type="date" /></label>
+        <label>To <input id="f-to" type="date" /></label>
+        <label class="grow">Search <input id="f-q" type="search" placeholder="title, artist, outlet, brand" /></label>
+        <span id="f-count" class="muted"></span>
+      </form>
+      <div id="gallery" class="gallery"><p class="muted">Loading…</p></div>
+
+      <h2 class="section">The room over time</h2>
+      <p class="muted small">The room's found most and composite after every 10 sessions, recomputed from all sessions up to that point.</p>
+      <div id="history" class="history"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+  <dialog id="detail" class="detail">
+    <button id="detail-close" class="link close" type="button">close ✕</button>
+    <div id="detail-body" class="most results"></div>
+  </dialog>
+  <script type="module" src="/src/mosts.js"></script>
+</body>
+</html>

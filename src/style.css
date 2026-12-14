@@ -126,3 +126,72 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .thumbs figcaption { font-size: .7rem; color: var(--muted); }
 .thumbs figure { margin: 0; }
+
+/* ---------- keep-going prompt ---------- */
+.prompt { text-align: center; }
+.prompt h2 { font-weight: 600; margin: 0 0 .3rem; }
+.prompt .row { display: flex; gap: .8rem; justify-content: center; margin-top: 1rem; }
+
+/* ---------- The Most ---------- */
+.most { margin-bottom: 2.5rem; }
+.most h2 { font-weight: 600; margin: 0 0 .2rem; }
+.most-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap) 1.5rem; max-width: 980px; }
+.most-block p { margin: 0 0 .6rem; min-height: 2.4em; }
+.most figure { margin: 0; }
+.most-found img, .composite { width: 100%; aspect-ratio: 1; display: block; object-fit: cover; }
+.composite { background: #fff; outline: 1px solid var(--line); }
+.most figcaption { font-size: .75rem; color: #444; padding: .35rem 0; line-height: 1.35; }
+.credits { color: var(--muted); }
+.credits summary { cursor: pointer; }
+.credits ul { padding-left: 1.1rem; margin: .4rem 0; }
+.thumbs3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); max-width: 720px; }
+.thumbs3.four { grid-template-columns: repeat(4, 1fr); }
+.thumbs3 figure { margin: 0; }
+.thumbs3 img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.thumbs3 figcaption { font-size: .72rem; color: #555; padding: .25rem 0; }
+
+/* ---------- /mosts: archive ---------- */
+.wrap.wide { max-width: 1400px; }
+.section { margin-top: 3rem; font-weight: 600; }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end; margin: 1rem 0 1.25rem; }
+.filters label { display: grid; gap: .15rem; color: #444; }
+.filters .grow { flex: 1; min-width: 180px; }
+.filters select, .filters input { font: inherit; padding: .3em .45em; border: 1px solid #bbb; border-radius: 2px; background: #fff; }
+.gallery, .history { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem var(--gap); }
+.card { margin: 0; cursor: pointer; }
+.card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.card-pair { display: grid; grid-template-columns: 2fr 1fr; gap: var(--gap); align-items: start; }
+.card-pair > * { width: 100%; aspect-ratio: 1; }
+.card-pair img { object-fit: cover; display: block; }
+.card-comp { background: #fafafa; }
+.card-comp canvas { width: 100%; height: 100%; display: block; }
+.card figcaption { font-size: .7rem; color: var(--muted); padding: .25rem 0; }
+.detail { border: 1px solid var(--ink); padding: 1.5rem; width: min(1000px, 94vw); max-height: 92vh; }
+.detail::backdrop { background: rgba(255,255,255,.9); }
+.detail .close { position: sticky; top: 0; float: right; }
+
+@media (max-width: 800px) {
+  .most-pair { grid-template-columns: 1fr; }
+  .most-block p { min-height: 0; }
+  .thumbs3.four { grid-template-columns: repeat(2, 1fr); }
+  .gallery, .history { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+}
+
+/* ---------- /cloud ---------- */
+.cloud-page { display: flex; flex-direction: column; min-height: 100dvh; }
+.cloud-head { padding: .8rem var(--margin) .4rem; display: grid; gap: .4rem; }
+.cloud-head p { margin: 0; max-width: 820px; color: #444; }
+.cloud-controls { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: var(--gap); }
+.chip { padding: .2em .6em; font-size: .8rem; border: 1px solid var(--ink); background: #fff; color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.cloud-wrap { position: relative; flex: 1; min-height: 70vh; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.cloud { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
+.cloud:active { cursor: grabbing; }
+.cloud-tip { position: absolute; width: 240px; background: #fff; border: 1px solid var(--ink); padding: .5rem; font-size: .75rem; line-height: 1.35; pointer-events: none; z-index: 2; }
+.cloud-tip img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; margin-bottom: .35rem; }
+.cloud-tip p { margin: .15rem 0; }
+.bars.cluster .bar-row { grid-template-columns: 260px 1fr 48px; }
+.bars.cluster .bar-label { font-size: .78rem; line-height: 1.25; }
+.bars.cluster .bar-label .muted { font-size: .7rem; }
+@media (max-width: 800px) { .bars.cluster .bar-row { grid-template-columns: 150px 1fr 40px; } }

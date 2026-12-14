@@ -1,0 +1,6 @@
+# Found pool downloader (Part F). Python 3.10+.
+requests>=2.31
+pillow>=10.0
+remotezip>=0.12
+pyarrow>=15
+huggingface_hub>=0.23

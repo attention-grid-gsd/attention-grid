@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Image cloud · Art Is All You Need</title>
+</head>
+<body>
+  <section class="page cloud-page">
+    <header class="bar"><span class="title" data-title>Art Is All You Need</span><span class="small"><a href="/all">everyone</a> · <a href="/mosts">mosts</a> · <b>cloud</b></span></header>
+    <div class="cloud-head">
+      <p class="small">All 1,000 images, placed by what CLIP sees in them: similar images sit close, whatever their category. Drag to move, scroll or pinch to zoom, hover or tap an image.</p>
+      <div class="cloud-controls small">
+        <span id="cats" class="chips"></span>
+        <label><input type="checkbox" id="show-labels" checked /> cluster labels</label>
+        <label><input type="checkbox" id="by-attention" /> size by the room's attention</label>
+        <button id="reset-view" type="button" class="link">reset view</button>
+        <span id="cloud-note" class="muted"></span>
+      </div>
+    </div>
+    <div class="cloud-wrap">
+      <canvas id="cloud" class="cloud"></canvas>
+      <div id="cloud-tip" class="cloud-tip" hidden></div>
+    </div>
+    <div class="wrap wide">
+      <h3>Which clusters hold attention</h3>
+      <p class="muted small">Attention index = the cluster's share of all looking time ÷ its share of all appearances on the grid. Above 1.0: looked at more than its fair share. Clusters are found by k-means on the CLIP vectors, not by our categories; their names are the words CLIP finds closest.</p>
+      <div id="cluster-bars"></div>
+    </div>
+  </section>
+  <script type="module" src="/src/cloud.js"></script>
+</body>
+</html>

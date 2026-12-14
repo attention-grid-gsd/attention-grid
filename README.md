@@ -11,10 +11,14 @@ Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and
 |---|---|
 | `/` | The experience: name + consent → grid → end screen with results + QR |
 | `/r/<session-id>` | Personal results (phone-friendly, "save as image") |
-| `/all` | Collective view (add `?test=1` to include test sessions) |
+| `/all` | Collective view, with the room's most and composite (add `?test=1` to include test sessions) |
+| `/mosts` | Gallery of every personal most + the room over time (add `?test=1` to include test sessions) |
+| `/cloud` | Map of all 1,000 grid images placed by CLIP similarity, with named clusters and the room's attention as an overlay. Linked from the end screen, so it is seen after the experience, not before |
 | `/admin` | Live settings, image catalog sync, CSV export (password-protected) |
 
-Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`.
+Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`, `prompt=` (seconds between "keep going?" questions, 0 = off), `zones=text-left|text-right|off`, `textcols=`, `lambda=` (The Most).
+
+Tests: `npm test` (the pure functions in `src/most.js`).
 
 ## Run locally
 ```bash
@@ -37,11 +41,21 @@ src/sampler.js           next image: weighted random by category, no repeats in 
 src/clock.js             session clock (ms since start, excluding paused time)
 src/logger.js            batches data to Supabase every 5 s and at the end
 src/results.js           metrics + rendering for end screen and /r page, PNG poster
+src/most.js              "The Most": pure functions (target vector, found most, MMR, layout); tested by src/most.test.js
+src/embeddings.js        loads CLIP vectors and fragment polygons from public/embeddings and public/segments
+src/composite.js         draws a composite from its recipe (tiles clipped by fragment polygons)
+src/mostView.js          the most / composite / made-of blocks, shared by every page
+src/mosts.js             /mosts gallery, filters and the room's history
+src/cloud.js             /cloud image map (pan, zoom, clusters, attention overlay)
 src/config.js            default settings, admin schema, URL overrides
 src/admin.js, all.js, r.js   the other pages
 supabase/schema.sql      tables, row-level security, functions (results, stats, admin)
 public/tiles/            images + manifest.json
 scripts/make_placeholders.py  generates placeholder tiles
+scripts/embeddings/      CLIP embeddings (embed.py) and text/visual zones (text_zone.py)
+scripts/segments/        SAM segmentation into fragments (segment.py) + preview.html
+scripts/found_pool/      downloader for the found pool (fetch.py)
+analysis/                report figures (simulate.mjs, make_figures.py → figures/) and REPORT.md
 ```
 
 ### Data recorded
@@ -52,7 +66,9 @@ scripts/make_placeholders.py  generates placeholder tiles
 No cursor coordinates are stored; positions are fixed, so scanpaths, jump distances and switch rates are derived from the slot sequence.
 
 ### Settings (`/admin`)
-Grid rows/cols, dwell threshold, grace period, linger multiplier (+ min/max), fade duration and style (`opacity`, `blur`, `flip`), fade-in, blank gap (on/off, ms), end-button delay, auto-end, category weights. Each session stores the settings it ran with.
+Grid rows/cols, dwell threshold, grace period, linger multiplier (+ min/max), fade duration and style (`opacity`, `blur`, `flip`), fade-in, blank gap (on/off, ms), end-button delay, auto-end (hard cap), "keep going?" interval and time-out, zones (text-heavy images in their own columns) and text-zone width, The Most's λ, category weights. Each session stores the settings it ran with.
+
+**Code defaults (since 2026-12-13):** 3×5 grid, grace 2 s, fade 2 s, a "Keep going?" question every 45 s (no answer within 15 s ends the session; hard cap 5 min), text zone = the left 2 columns, λ = 0.5. Settings saved in `/admin` override code defaults: after deploying, open `/admin`, check rows/cols/grace/fade and **Save**, or the old saved values (3×6, 1 s) stay in effect. New sessions record `n_continues` and `end_reason` = `prompt` (chose "End here") or `prompt_timeout`.
 
 ## Images
 `public/tiles/manifest.json` is an array of entries like:
@@ -77,3 +93,45 @@ Set **Input** to `gaze` in `/admin`, or add `?input=gaze` to the URL to try it. 
 
 ## Swapping the sampler (RankNet, later)
 `src/sampler.js` exposes `pickNext({ onBoard, history })`. A learned ranker only needs to implement the same function and be selected via `settings.sampler`.
+
+## The Most (found + composite)
+*All images are found:* nothing here generates pixels. Every visitor gets two artifacts, both made only from existing images.
+
+**In plain words**
+- **What you kept** = images you looked at for at least the dwell threshold, weighted by how long. **What you let go** = images that faded before you looked long enough.
+- **Target vector** `v`: the average CLIP embedding of what you kept, minus λ × the average of what you let go (λ = 0.5, admin setting `mostLambda`). If you kept nothing, `v` points away from everything you let go ("you let everything go").
+- **Your most** (C1): the existing image closest to `v`. Candidates are the **found pool**, 1,000 images never shown in the grid, so it is always an image you haven't seen. Without a found pool, grid images not shown in your session. The next 4 are runner-ups. **Made of** = the 3 kept images with the highest dwell × similarity to your most.
+- **Your composite** (C2): 12–24 real **fragments** (pieces cut out of the tiles by SAM) from the images you kept, chosen for being close to `v` but not repeating each other (maximal marginal relevance, redundancy weight 0.3). The best fragments are drawn biggest, in the centre and on top; weaker ones smaller, toward the edges, behind. A light jitter is seeded by the session id, so the same session always gives the same picture. Only the **recipe** is saved (`{fragment_id, x, y, scale, rotation, z}` per fragment); any page can redraw it from the tiles.
+- **The room** (`/all`): the same computation over every non-test session: kept weight = total dwell per image across sessions; let go = every unattended appearance; fragments from the room's 40 most-attended images.
+- **The room over time** (`/mosts`): the room's most after 10, 20, 30… sessions, recomputed in the browser from the `v_most_exposures` view.
+
+**Data.** `sessions` gains `most_image_id`, `most_runnerups`, `most_made_of`, `most_composite`, `most_version` (`clip-b32-seg-v1`) and `n_continues`. Visitors write them through `save_session_most` (once, within 30 min of the session ending, like `end_session`). Pages read through two views that contain no names: `v_most_exposures` (a hashed session key, never the id, since the id opens a named /r page) and `v_mosts`. Migration: `supabase/migrations/20261213_most.sql` (also appended to `schema.sql`).
+
+**Everything is optional.** If the embeddings, fragments or found pool fail to load, sessions still end and save normally and the end screen simply omits the section. `/r` computes (without saving) a most for sessions that never saved one.
+
+### Offline steps (Windows, from the repo folder)
+Uses the course environment (`C:\Harvard GSD Hard Drive Copy\VSCode Quant\.venv`, with CUDA PyTorch). Any Python 3.10+ works: `pip install -r scripts/<folder>/requirements.txt`.
+
+```powershell
+$py = "C:\Harvard GSD Hard Drive Copy\VSCode Quant\.venv\Scripts\python.exe"
+& $py scripts/found_pool/fetch.py --count 1000     # Part F: ~40–60 min, network-bound; resumable
+& $py scripts/embeddings/embed.py                  # Part A: ~1 min on GPU; only new/changed images (--force: all)
+& $py scripts/embeddings/text_zone.py              # zones: text / visual label per image
+& $py scripts/embeddings/cloud.py                 # /cloud: t-SNE map + 12 clusters + thumbnail atlas (~1 min)
+& $py scripts/segments/segment.py                  # Part B: ~1 h on GPU (SAM ViT-B); --limit 10 for a test
+start scripts/segments/preview.html                # check the fragments
+```
+Then push, and on `/admin` click **Sync image catalog** (the manifests gained `zone` and `text_score`).
+
+| Step | Output | Time on this laptop (RTX 5070) | CPU only |
+|---|---|---|---|
+| `embed.py` | `public/embeddings/ids.json`, `vectors.bin` (int8, ~1 MB) | ~1 min | ~5–8 min |
+| `segment.py` | `public/segments/fragments.json`, `vectors.bin` | ~60 min (3.5 s/tile) | use `--method rembg-slic` (~30 min) |
+| `fetch.py` | `public/found/` (400 px WebP) + manifest | ~40–60 min | same |
+
+**Re-running segmentation** with `--force` needs a new `--version` (e.g. `seg-v2`): saved composites refer to fragment ids, so the old set is moved to `public/segments/archive/<version>/`, where old recipes still find it.
+
+**Part 0 (tiles).** The tiles were already real (1,000: 250 each from the Art Institute of Chicago, WikiArt, MAdVerse, Freedom Forum + 19 phone homepages), so they were not replaced. 32 unused `ph_*.webp` placeholders remain on disk; nothing loads them.
+
+### Text and visual zones
+`text_zone.py` compares each image's CLIP vector with descriptions of text ("a newspaper front page", "a page of printed text", …) and of pictures ("a painting", "a photograph", …). News is always text; other images are text if their score is ≥ 0.5. With `zoneLayout = text-left`, the left `textCols` columns only show text images and the rest only visual ones. We read text longer than we look at pictures, so dwell is compared within a zone, and gaze accuracy can be checked per zone.

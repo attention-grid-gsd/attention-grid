@@ -1,0 +1,9 @@
+# Offline segmentation (scripts/segments/segment.py). Install torch for your GPU first.
+torch
+open_clip_torch
+segment-anything
+opencv-python
+numpy
+pillow
+scikit-image
+rembg  # only for --method rembg-slic (CPU fallback)

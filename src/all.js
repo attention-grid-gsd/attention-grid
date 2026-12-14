@@ -2,7 +2,7 @@
 // Add ?test=1 to include test sessions.
 import './style.css';
 import { supabase } from './supabase.js';
-import { isTestRun } from './config.js';
+import { isTestRun, loadSettings } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { SUB_ORDER, SUB_LABELS } from './results.js';
 
@@ -35,6 +35,11 @@ async function main() {
   ]);
   if (error) throw error;
   const imagesById = byId(images);
+
+  // The room's most (found + composite). Optional; loads after the stats below.
+  loadSettings(supabase).then((settings) => import('./mostView.js').then((M) =>
+    M.renderRoomMost($('#room-most'), { supabase, images, includeTest, lambda: settings.mostLambda })))
+    .catch((e) => console.warn('room most', e));
   const rows = (data.by_subcategory || []).sort((a, b) => SUB_ORDER.indexOf(a.subcategory) - SUB_ORDER.indexOf(b.subcategory));
   const totalDwell = rows.reduce((a, r) => a + Number(r.dwell_ms), 0) || 1;
   const totalShown = rows.reduce((a, r) => a + Number(r.shown), 0) || 1;

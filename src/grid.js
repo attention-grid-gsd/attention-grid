@@ -51,7 +51,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
   function spawn(tile) {
-    const image = tile.pending || sampler.pickNext({ onBoard: onBoard(), history: exposures });
+    const image = tile.pending || sampler.pickNext({ onBoard: onBoard(), history: exposures, slot: tile.slot });
     tile.pending = null;
     tile.image = image;
     tile.loaded = false;
@@ -136,7 +136,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
     if (S.blankGapEnabled && S.blankGapMs > 0) {
       tile.deadline = now() + S.blankGapMs;
       // pick + preload the next image during the gap
-      tile.pending = sampler.pickNext({ onBoard: onBoard(), history: exposures });
+      tile.pending = sampler.pickNext({ onBoard: onBoard(), history: exposures, slot: tile.slot });
       new Image().src = tileUrl(tile.pending);
     } else {
       spawn(tile);

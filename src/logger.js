@@ -39,13 +39,26 @@ export function createLogger(supabase, sessionId, inputMode = 'mouse') {
     exposure(e) { exposures.push(e); },
     event(e) { events.push(e); },
     flush,
-    async endSession(reason, durationMs) {
+    async endSession(reason, durationMs, extra = {}) {
       clearInterval(timer);
       await flush();
       if (supabase) {
-        const { error } = await supabase.rpc('end_session', { p_id: sessionId, p_reason: reason, p_duration_ms: durationMs });
+        // end_session_v2 also records how often the visitor chose "keep going". If the database
+        // migration hasn't been run yet, fall back to the original end_session.
+        let { error } = await supabase.rpc('end_session_v2', { p_id: sessionId, p_reason: reason, p_duration_ms: durationMs, p_n_continues: extra.n_continues ?? 0 });
+        if (error) ({ error } = await supabase.rpc('end_session', { p_id: sessionId, p_reason: reason, p_duration_ms: durationMs }));
         if (error) console.warn('end_session failed', error.message);
       }
+    },
+    // "The Most" result, written once, right after the session ends (see save_session_most in schema.sql).
+    async saveMost(m) {
+      if (!supabase || !m) return false;
+      const { error } = await supabase.rpc('save_session_most', {
+        p_id: sessionId, p_most_image_id: m.most_image_id, p_runnerups: m.most_runnerups,
+        p_made_of: m.most_made_of, p_composite: m.most_composite, p_version: m.most_version,
+      });
+      if (error) { console.warn('save_session_most failed', error.message); return false; }
+      return true;
     },
   };
 }

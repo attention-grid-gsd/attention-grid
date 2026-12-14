@@ -4,19 +4,24 @@
 export const DEFAULTS = {
   title: 'Art Is All You Need',
   rows: 3,
-  cols: 6,
+  cols: 5,                 // 3×5: bigger tiles, better for gaze tracking
   dwellThresholdMs: 300,   // hover shorter than this doesn't count as "attended"
-  graceMs: 1000,           // how long a brand-new, never-attended image waits before fading
+  graceMs: 2000,           // how long a brand-new, never-attended image waits before fading
   lingerMultiplier: 1.0,   // after attention leaves: stays visible for multiplier × total dwell
   lingerMinMs: 500,
   lingerMaxMs: 30000,
-  fadeMs: 1000,            // fade-out duration (200–10000)
+  fadeMs: 2000,            // fade-out duration (200–10000)
   fadeStyle: 'opacity',    // 'opacity' | 'blur' | 'flip'
   enterMs: 300,            // fade-in duration of a new image
   blankGapEnabled: true,
   blankGapMs: 1000,        // empty white tile before the replacement appears
   endEnabledAfterS: 60,
-  autoEndS: 300,
+  autoEndS: 300,           // hard cap
+  endPromptS: 45,          // every N s the grid pauses and asks "End here / Keep going" (0 = off)
+  promptTimeoutS: 15,      // no answer within this many seconds → the session ends
+  zoneLayout: 'text-left', // 'text-left' | 'text-right' | 'off': text-heavy images in their own block of columns
+  textCols: 2,             // columns in the text zone
+  mostLambda: 0.5,         // "The Most": how strongly what you let go pushes away (0–1)
   sampler: 'random',
   categoryWeights: { art_historic: 0.25, art_modern: 0.25, news: 0.25, ads: 0.25, other: 0 },
   inputMode: 'mouse',      // 'mouse' | 'gaze' (webcam eye tracking with a calibration step; falls back to mouse)
@@ -39,7 +44,12 @@ export const SETTINGS_SCHEMA = [
   { key: 'blankGapEnabled', type: 'bool', label: 'Blank gap before replacement' },
   { key: 'blankGapMs', type: 'number', min: 0, max: 5000, step: 100, label: 'Blank gap (ms)' },
   { key: 'endEnabledAfterS', type: 'number', min: 0, max: 600, step: 5, label: 'End button enabled after (s)' },
-  { key: 'autoEndS', type: 'number', min: 30, max: 3600, step: 10, label: 'Auto-end after (s)' },
+  { key: 'autoEndS', type: 'number', min: 30, max: 3600, step: 10, label: 'Auto-end after (s) — hard cap' },
+  { key: 'endPromptS', type: 'number', min: 0, max: 600, step: 5, label: 'Ask "end or keep going?" every (s) — 0 = never' },
+  { key: 'promptTimeoutS', type: 'number', min: 3, max: 120, step: 1, label: 'End if nobody answers the question within (s)' },
+  { key: 'zoneLayout', type: 'select', options: ['text-left', 'text-right', 'off'], label: 'Zones — keep text-heavy images (news, text ads) in their own columns' },
+  { key: 'textCols', type: 'number', min: 0, max: 10, step: 1, label: 'Columns in the text zone' },
+  { key: 'mostLambda', type: 'number', min: 0, max: 1, step: 0.05, label: 'The Most: λ — how strongly what was let go pushes away (0–1)' },
   { key: 'inputMode', type: 'select', options: ['mouse', 'gaze'], label: 'Input — mouse hover, or gaze (webcam eye tracking, visitors calibrate first)' },
   { key: 'gazeEngine', type: 'select', options: ['webgazer', 'iris'], label: 'Gaze engine — only used when Input is gaze' },
   { key: 'categoryWeights', type: 'weights', label: 'Category share (relative weights)' },
@@ -49,6 +59,7 @@ export const SETTINGS_SCHEMA = [
 const URL_MAP = {
   rows: 'rows', cols: 'cols', dwell: 'dwellThresholdMs', grace: 'graceMs', linger: 'lingerMultiplier',
   fade: 'fadeMs', style: 'fadeStyle', gap: 'blankGapMs', autoend: 'autoEndS', endafter: 'endEnabledAfterS', input: 'inputMode', engine: 'gazeEngine',
+  prompt: 'endPromptS', zones: 'zoneLayout', textcols: 'textCols', lambda: 'mostLambda',
 };
 
 export function mergeSettings(base, override) {

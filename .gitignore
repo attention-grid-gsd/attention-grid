@@ -3,3 +3,8 @@ dist
 .env.local
 # copied from node_modules/webgazer by scripts/copy-mediapipe.mjs
 public/mediapipe
+
+# offline model checkpoints and scratch output
+scripts/segments/checkpoints/
+analysis/out/
+__pycache__/

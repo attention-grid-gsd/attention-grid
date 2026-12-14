@@ -125,8 +125,10 @@ export function renderResults(el, r, { imagesById, tileUrl, collective, name }) 
 }
 
 // Draws a shareable PNG poster of the results (collection + key numbers).
-export async function posterPng(r, { imagesById, tileUrl, name, title }) {
-  const W = 1080, H = 1350, pad = 60, gap = 12;
+// `most` (optional, from mostView.renderMost): adds the found most and the composite below.
+export async function posterPng(r, { imagesById, tileUrl, name, title, most }) {
+  const hasMost = !!(most && (most.mostSrc || most.canvas?.isConnected));
+  const W = 1080, H = hasMost ? 1990 : 1350, pad = 60, gap = 12;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
@@ -149,5 +151,24 @@ export async function posterPng(r, { imagesById, tileUrl, name, title }) {
   g.fillText(`${r.shown} images appeared · ${r.lost} faded · ${r.attended} held your attention`, pad, y0);
   const best = SUB_ORDER.filter((s) => r.bySub[s]).sort((a, b) => r.bySub[b].attentionShare - r.bySub[a].attentionShare)[0];
   if (best) g.fillText(`Most of your attention went to: ${SUB_LABELS[best]} (${pct(r.bySub[best].attentionShare)})`, pad, y0 + 46);
+
+  if (hasMost) {
+    const half = (W - 2 * pad - gap) / 2, y1 = y0 + 130;
+    g.font = '600 32px system-ui, sans-serif';
+    g.fillText('My most', pad, y1);
+    g.fillText('My composite', pad + half + gap, y1);
+    const mostImg = most.mostSrc ? await load(most.mostSrc) : null;
+    if (mostImg) g.drawImage(mostImg, pad, y1 + 24, half, half); else { g.strokeStyle = '#ddd'; g.strokeRect(pad, y1 + 24, half, half); }
+    if (most.canvas?.isConnected) {
+      try { g.drawImage(most.canvas, pad + half + gap, y1 + 24, half, half); } catch { /* not drawn */ }
+      g.strokeStyle = '#eee'; g.strokeRect(pad + half + gap, y1 + 24, half, half);
+    }
+    g.font = '400 20px system-ui, sans-serif';
+    g.fillStyle = '#555';
+    const cap = String(most.mostCaption || '');
+    g.fillText(cap.length > 44 ? cap.slice(0, 43) + '…' : cap, pad, y1 + 24 + half + 32);
+    g.fillText('assembled from fragments of the images I kept', pad + half + gap, y1 + 24 + half + 32);
+    g.fillStyle = '#000';
+  }
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }

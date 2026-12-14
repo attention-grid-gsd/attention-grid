@@ -41,6 +41,16 @@
     </header>
     <main id="grid" class="grid"></main>
     <footer class="foot">A class project on attention · Harvard · Images © their owners, shown for non-commercial research.</footer>
+    <div id="prompt" class="overlay" hidden>
+      <div class="panel prompt" role="dialog" aria-labelledby="prompt-title">
+        <h2 id="prompt-title">Keep going?</h2>
+        <p class="muted small">The grid is paused. It ends by itself in <span id="prompt-count"></span> s.</p>
+        <div class="row">
+          <button id="prompt-go" type="button">Keep going</button>
+          <button id="prompt-end" type="button" class="link">End here</button>
+        </div>
+      </div>
+    </div>
     <div id="stats" class="overlay" hidden>
       <div class="panel">
         <button id="stats-close" class="link close" type="button">close ✕</button>
@@ -55,12 +65,14 @@
     <div class="end-layout">
       <div>
         <p id="end-status" class="muted"></p>
+        <div id="most" class="most results" hidden></div>
         <div id="results" class="results"></div>
       </div>
       <aside class="end-side">
         <div id="qr" class="qr"></div>
         <button id="save-png" type="button">Save as image</button>
         <button id="again" type="button" class="link">start again</button>
+        <p class="small"><a href="/cloud" target="_blank">Explore all 1,000 images →</a><br><a href="/mosts" target="_blank">Everyone's mosts →</a></p>
       </aside>
     </div>
   </section>
