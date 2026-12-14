@@ -5,6 +5,7 @@ import { supabase } from './supabase.js';
 import { isTestRun, loadSettings } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { SUB_ORDER, SUB_LABELS } from './results.js';
+import { isDemo, markDemoPage, mergeStats } from './demo.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,13 +28,15 @@ function thumbs(list, imagesById, caption) {
 }
 
 async function main() {
-  if (!supabase) { $('#all').innerHTML = '<p>The collective view needs the database (Supabase) to be connected.</p>'; return; }
+  if (!supabase && !isDemo()) { $('#all').innerHTML = '<p>The collective view needs the database (Supabase) to be connected.</p>'; return; }
   const includeTest = isTestRun();
-  const [{ data, error }, images] = await Promise.all([
-    supabase.rpc('collective_stats', { p_include_test: includeTest }),
+  const [res, images, demo] = await Promise.all([
+    supabase ? supabase.rpc('collective_stats', { p_include_test: includeTest }) : { data: null },
     loadManifest(),
+    markDemoPage(),
   ]);
-  if (error) throw error;
+  if (res.error) throw res.error;
+  const data = mergeStats(res.data, demo);
   const imagesById = byId(images);
 
   // The room's most (found + composite). Optional; loads after the stats below.
@@ -46,7 +49,7 @@ async function main() {
 
   $('#all').innerHTML = `
     <h2>What we kept, what we let disappear</h2>
-    <p class="muted">${data.sessions} session${data.sessions === 1 ? '' : 's'}${includeTest ? ' (including test runs)' : ''} · ${totalShown} images shown.</p>
+    <p class="muted">${data.sessions} session${data.sessions === 1 ? '' : 's'}${demo ? ` (${demo.n_visitors} simulated)` : ''}${includeTest ? ' (including test runs)' : ''} · ${totalShown} images shown.</p>
 
     <h3>Survival by category</h3>
     <p class="muted">Share of appearances that got at least a moment of attention.</p>

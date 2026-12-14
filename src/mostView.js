@@ -130,16 +130,30 @@ export function renderMost(el, most, imagesById, { labels = {}, showRunnerups = 
 // Reads every row of a view (Supabase returns at most 1,000 rows per request).
 export async function fetchAll(supabase, view, { select = '*', order = [], includeTest = false, pageSize = 1000 } = {}) {
   const out = [];
-  for (let from = 0; ; from += pageSize) {
-    let q = supabase.from(view).select(select);
-    if (!includeTest) q = q.eq('is_test', false);
-    for (const [col, asc] of order) q = q.order(col, { ascending: asc });
-    const { data, error } = await q.range(from, from + pageSize - 1);
-    if (error) throw error;
-    out.push(...data);
-    if (data.length < pageSize) break;
+  if (supabase) {
+    for (let from = 0; ; from += pageSize) {
+      let q = supabase.from(view).select(select);
+      if (!includeTest) q = q.eq('is_test', false);
+      for (const [col, asc] of order) q = q.order(col, { ascending: asc });
+      const { data, error } = await q.range(from, from + pageSize - 1);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < pageSize) break;
+    }
   }
-  return out;
+  // ?demo=1: add the simulated visitors (never stored), keeping the requested order.
+  const { demoRows } = await import('./demo.js');
+  const demo = await demoRows(view);
+  if (!demo.length) return out;
+  const all = out.concat(demo);
+  const cmp = (a, b) => {
+    for (const [col, asc] of order) {
+      if (a[col] < b[col]) return asc ? -1 : 1;
+      if (a[col] > b[col]) return asc ? 1 : -1;
+    }
+    return 0;
+  };
+  return order.length ? all.sort(cmp) : all;
 }
 
 // The room's most, rendered into `el` (with a refresh button). Returns nothing; never throws.

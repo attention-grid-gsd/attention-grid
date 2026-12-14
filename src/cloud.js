@@ -7,6 +7,7 @@ import { isTestRun } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { SUB_LABELS, SUB_ORDER } from './results.js';
 import { esc, credit, fetchAll } from './mostView.js';
+import { isDemo, markDemoPage } from './demo.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#cloud');
@@ -149,7 +150,7 @@ function zoomAt(px, py, f) {
 
 // ---- attention overlay
 async function loadAttention() {
-  if (!supabase) return 'The attention overlay needs the database.';
+  if (!supabase && !isDemo()) return 'The attention overlay needs the database.';
   try {
     const rows = await fetchAll(supabase, 'v_most_exposures', { includeTest, select: 'image_id,total_dwell_ms,attended,session_key,started_at', order: [['started_at', true], ['session_key', true], ['image_id', true]] });
     if (!rows.length) return 'No sessions yet.';
@@ -161,7 +162,8 @@ async function loadAttention() {
     }
     maxDwell = Math.max(1, ...[...attention.values()].map((a) => a.dwell));
     const n = new Set(rows.map((r) => r.session_key)).size;
-    return `${n} session${n === 1 ? '' : 's'}${includeTest ? ' (incl. tests)' : ''}`;
+    const nSim = new Set(rows.filter((r) => r.simulated).map((r) => r.session_key)).size;
+    return `${n} session${n === 1 ? '' : 's'}${nSim ? ` (${nSim} simulated)` : ''}${includeTest ? ' (incl. tests)' : ''}`;
   } catch (e) {
     console.warn(e);
     return 'The attention overlay isn\'t available yet (database migration not run?).';
@@ -213,6 +215,7 @@ async function main() {
   new ResizeObserver(() => { resize(); if (!view.s) resetView(); }).observe(canvas);
   resize(); resetView();
 
+  markDemoPage();
   const note = await loadAttention();
   $('#cloud-note').textContent = note;
   if (!attention) $('#by-attention').disabled = true;
