@@ -1,0 +1,32 @@
+.palette-bar, #studio header {display:flex;align-items:center;gap:14px;padding:10px var(--margin);font-size:14px}
+#palette {flex:1;min-width:0;display:flex;gap:5px;overflow:auto}
+#palette {min-height:40px;align-items:center}
+#studio header button {white-space:nowrap}
+#palette:empty::before {content:'Pick images from the cloud below';color:#666}
+#layers {display:flex;flex-wrap:wrap;gap:6px}
+#layers button,#palette button {padding:0;border:0;position:relative;flex:none}
+#layers img,#palette img {display:block;width:40px;height:40px;object-fit:cover}
+#palette button:hover::after {content:'×';position:absolute;inset:0;background:#0009;color:white;font-size:24px}
+#layers .current {outline:2px solid #214bff;outline-offset:1px}
+#compose,#png {background:#141414;color:white}
+#studio {padding:0;border:0;width:min(1000px,96vw);max-height:94dvh;color:#181818;margin:auto;font:14px system-ui}
+#studio::backdrop {background:#15151599}
+#studio header {justify-content:space-between;border-bottom:1px solid #ddd}
+.desk {display:grid;grid-template-columns:1fr 290px}
+.paper {display:grid;place-items:center;background:#e9e9e7;padding:24px}
+#poster {width:min(100%,55dvh);aspect-ratio:4/5;height:auto;box-shadow:0 4px 20px #0002;touch-action:none;cursor:move}
+#studio aside {display:grid;align-content:start;gap:16px;padding:22px}
+#studio label {display:flex;align-items:center;justify-content:space-between}
+#studio input {accent-color:#214bff}
+#studio small,#caption {color:#555;line-height:1.45;margin:0}
+#caption {font-size:12px;max-height:60px;overflow:auto}
+@media(max-width:700px){
+ #studio header {font-size:12px;gap:6px;padding:9px}
+ #studio header button {padding:.55em .65em}
+ .desk {grid-template-columns:100%}
+ #poster {width:min(100%,34dvh)}
+ .palette-bar {gap:6px;font-size:12px;flex-wrap:wrap}
+ #palette {order:4;flex-basis:100%}
+ #compose {margin-left:auto}
+ #studio aside {gap:10px;padding:14px}
+}

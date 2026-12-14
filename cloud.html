@@ -9,7 +9,7 @@
   <section class="page cloud-page">
     <header class="bar"><span class="title" data-title>Art Is All You Need</span><span class="small"><a href="/all">everyone</a> · <b>cloud</b></span></header>
     <div class="cloud-head">
-      <p class="small">All 1,000 images, placed by what CLIP sees in them: similar images sit close, whatever their category. Drag to move, scroll or pinch to zoom, hover or tap an image.</p>
+      <p class="small">CLIP places similar images close together. Drag to move, scroll or pinch to zoom. Click or tap an image to collect it for your poster.</p>
       <div class="cloud-controls small">
         <span id="cats" class="chips"></span>
         <label><input type="checkbox" id="show-labels" checked /> cluster labels</label>
@@ -18,6 +18,30 @@
         <span id="cloud-note" class="muted"></span>
       </div>
     </div>
+    <div class="palette-bar">
+      <strong>My palette</strong>
+      <div id="palette"></div>
+      <span id="picked" role="status">0 / 12</span>
+      <button id="compose" disabled>Compose ↗</button>
+    </div>
+    <dialog id="studio" aria-labelledby="poster-title">
+      <header><button id="back">← Cloud</button><strong id="poster-title">My poster</strong><button id="png">Save PNG ↓</button></header>
+      <div class="desk">
+        <div class="paper"><canvas id="poster" width="2000" height="2500"></canvas></div>
+        <aside>
+          <strong>Layers</strong>
+          <div id="layers"></div>
+          <p id="caption"></p>
+          <label>Size <input type="range" id="scale" min="10" max="150"></label>
+          <label>Rotation <input type="range" id="angle" min="-180" max="180"></label>
+          <div><button id="lower">To back</button> <button id="raise">To front</button></div>
+          <div><button id="remove">Remove</button> <button id="undo">Undo</button></div>
+          <label>Paper <input type="color" id="paper" value="#f6f2e9"></label>
+          <small>Drag images to arrange them. The blue outline stays off your 2,000 × 2,500 px print. Save before leaving this page.</small>
+          <small id="notice" role="status"></small>
+        </aside>
+      </div>
+    </dialog>
     <div class="cloud-wrap">
       <canvas id="cloud" class="cloud"></canvas>
       <div id="cloud-tip" class="cloud-tip" hidden></div>
