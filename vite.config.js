@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
 export default defineConfig({
+  // 'production', 'preview' (a branch on Vercel) or 'development' (local). See loadSettings in src/config.js.
+  define: { __DEPLOY_ENV__: JSON.stringify(process.env.VERCEL_ENV || 'development') },
   build: {
     rollupOptions: {
       input: {

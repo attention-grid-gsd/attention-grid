@@ -2,7 +2,7 @@
 // The password is checked by the database (see supabase/schema.sql), never stored in this code.
 import './style.css';
 import { supabase } from './supabase.js';
-import { DEFAULTS, SETTINGS_SCHEMA, mergeSettings } from './config.js';
+import { DEFAULTS, SETTINGS_SCHEMA, mergeSettings, IS_PREVIEW } from './config.js';
 import { loadManifest } from './images.js';
 
 const $ = (s) => document.querySelector(s);
@@ -22,6 +22,12 @@ $('#login')?.addEventListener('submit', async (e) => {
   current = mergeSettings(DEFAULTS, cfg?.settings || {});
   $('#login').hidden = true;
   $('#panel').hidden = false;
+  if (IS_PREVIEW) {
+    const note = document.createElement('p');
+    note.className = 'small';
+    note.innerHTML = '<b>This is a branch preview.</b> These settings belong to the live site (same database); saving here changes the live site. This preview ignores them and uses its branch defaults.';
+    $('#settings').before(note);
+  }
   renderForm();
 });
 

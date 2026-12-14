@@ -93,6 +93,12 @@ export function isTestRun(search = location.search) {
   return p.get('test') === '1' || p.get('test') === 'true';
 }
 
+// Vercel preview builds (branch test links) share the database with the live site, so the settings
+// saved in /admin belong to the live site. A preview uses its own branch's DEFAULTS instead (only the
+// title is taken from /admin); URL parameters still override.
+export const DEPLOY_ENV = typeof __DEPLOY_ENV__ === 'undefined' ? 'development' : __DEPLOY_ENV__;
+export const IS_PREVIEW = DEPLOY_ENV === 'preview';
+
 export async function loadSettings(supabase) {
   let live = {};
   if (supabase) {
@@ -101,5 +107,6 @@ export async function loadSettings(supabase) {
       if (!error && data?.settings) live = data.settings;
     } catch (e) { console.warn('config load failed', e); }
   }
+  if (IS_PREVIEW) live = live.title ? { title: live.title } : {};
   return mergeSettings(mergeSettings(DEFAULTS, live), urlOverrides());
 }
