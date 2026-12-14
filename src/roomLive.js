@@ -3,7 +3,8 @@
 // after the same session (1, 2, 3, … now), with the same caption, so the two can be compared and the
 // progression read. Then round again from session 1 (never back to the original map unless the page is
 // reloaded or "revert to original map" is pressed). Every `intervalS` seconds they check for new
-// sessions; a new one is shown at once, then the round continues. The gallery below shows the room
+// sessions; when one comes in, both fast-forward (a time lapse) from the session they are on to the new
+// one, hold it, then the round continues. The gallery below shows the room
 // after every 5 sessions, and now.
 import {
   loadAtlas, Stage, stageFrame, mapPose, shufflePose, withMost, prepareCollage, preCollagePose,
@@ -13,8 +14,10 @@ import { loadImage } from './composite.js';
 import { fetchAll, loadMostContext, allImagesById, imageUrl } from './mostView.js';
 import { splitRoom, computeRoomMost } from './most.js';
 
-const SLOT = 6;          // seconds per session: 5 s moving, then held
-const MOVE = 5;
+const MOVE = 2.5;        // seconds per session: 2.5 s moving …
+const HOLD = 1.5;        // … then 1.5 s held
+const FF_MOVE = 0.4;     // fast forward to a new session: 0.4 s per session …
+const FF_MAX = 25;       // … at most 25 steps (more are sampled evenly), so about 10 s at most
 const GALLERY_EVERY = 5; // the gallery: the room after every 5th session, and now
 
 // Sessions in start order → key → index.
@@ -40,7 +43,7 @@ export async function roomLive(mapEl, cutEl, {
   const map = mapPose(A);
 
   // "revert to original map": holds the mosaic until pressed again (then the live map carries on).
-  let reverted = false, mapSeqNow = null;
+  let reverted = false, mapSeqNow = null, cutSteps = [];
   const revert = document.createElement('button');
   revert.type = 'button'; revert.className = 'link'; revert.textContent = 'revert to original map';
   mapEl.querySelector('.stage-tools').append(' · ', revert);
@@ -107,8 +110,9 @@ export async function roomLive(mapEl, cutEl, {
       lastSig = sig;
       if (textEl) import('./summaryText.js').then((T) => T.roomSummary(textEl, rows, images)).catch(() => {});
 
-      // Every session, in order, both stages in step. The first time from session 1; after an update
-      // the newest session first, then the round from session 1.
+      // Every session, in order, both stages in step. The first time: from the original map, then the
+      // round from session 1. After a new session: a time lapse from the session on screen to the new
+      // one, held, then the round from session 1.
       const all = [];
       for (let k = 1; k <= n; k++) {
         const st = step(rows, order, k);
@@ -121,35 +125,47 @@ export async function roomLive(mapEl, cutEl, {
       await preloadHires([...last.st.kept].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([id]) => id), srcFor);
       const date = (d) => (d ? ` · ${new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '');
       const cap = (st) => (st.n === n ? `now · after session ${st.n} of ${n}${date(st.date)}` : `after session ${st.n} of ${n}${date(st.date)}`);
-      const order1 = first ? all : [last, ...all];
-      const loopAt = first ? 0 : 1;   // position in order1 where the round starts
+
+      // Which session is on screen now (before this update)?
+      const curN = first ? 0 : (cutSteps[cutStage.indexNow()] ?? 0);
+      let ff = first ? [] : all.filter((x) => x.st.n > curN && x !== last);
+      if (ff.length > FF_MAX) ff = ff.filter((_, i) => i % Math.ceil(ff.length / FF_MAX) === 0);
 
       const mapSeq = [{ pose: mapStage.snapshot(), hold: 0 }];
       const cutSeq = [{ pose: cutStage.snapshot(), hold: 0 }];
-      if (first) { mapSeq.push({ pose: map, dur: 1.2, hold: 1.2 }); cutSeq.push({ pose: map, dur: 1.2, hold: 1.2 }); }
-      let prevCut = first ? null : cutSeq[0].pose, mapLoop = 0, cutLoop = 0;
-      // One session: MOVE seconds of movement on both stages, then both hold until SLOT.
-      const addStep = ({ st, col }, hold) => {
-        const c = cap(st);
+      const steps = [null];   // session number per cutSeq entry
+      if (first) { mapSeq.push({ pose: map, dur: 1.2, hold: 1.2 }); cutSeq.push({ pose: map, dur: 1.2, hold: 1.2 }); steps.push(0); }
+      let prevCut = first ? null : cutSeq[0].pose;
+      // One session: `mv` seconds of movement on both stages, then both hold for `hold`.
+      const addStep = ({ st, col }, hold, mv = MOVE, ffw = false) => {
+        const c = ffw ? `fast forward · session ${st.n} of ${n}${date(st.date)}` : cap(st);
         const pose = st === last.st ? withMost({ ...st.pose, caption: c }, mostImg, c) : { ...st.pose, caption: c };
-        mapSeq.push({ pose, dur: MOVE - 1, hold: 0 }, { pose, dur: 1, hold });
+        mapSeq.push({ pose, dur: mv * 0.8, hold: 0 }, { pose, dur: mv * 0.2, hold });
         if (col) {
           const pre = prevCut ? swapCollagePose(prevCut, col, st.n) : preCollagePose(map, col);
           const co = collagePose(pre, col, c);
           const fin = finishedPose(co, col, c);
-          cutSeq.push({ pose: pre, dur: 0.8, hold: 0 }, { pose: co, dur: 3, hold: 0.2 }, { pose: fin, dur: 1, hold });
+          cutSeq.push({ pose: pre, dur: mv * 0.16, hold: 0 }, { pose: co, dur: mv * 0.64, hold: 0 }, { pose: fin, dur: mv * 0.2, hold });
+          steps.push(st.n, st.n, st.n);
           prevCut = fin;
         } else {
-          cutSeq.push({ pose: cutSeq[cutSeq.length - 1].pose, dur: MOVE, hold });   // no composite: stay
+          cutSeq.push({ pose: cutSeq[cutSeq.length - 1].pose, dur: mv, hold });   // no composite: stay
+          steps.push(st.n);
         }
       };
-      order1.forEach((x, i) => {
-        addStep(x, x === last ? SLOT - MOVE + 4 : SLOT - MOVE);   // the newest is held a little longer
-        if (i === loopAt) { mapLoop = mapSeq.length - 1; cutLoop = cutSeq.length - 1; }
+      if (!first) {
+        ff.forEach((x) => addStep(x, 0.05, FF_MOVE, true));   // the time lapse
+        addStep(last, HOLD + 4);                             // the new session, held
+      }
+      let mapLoop = 0, cutLoop = 0;
+      all.forEach((x, i) => {
+        addStep(x, x === last ? HOLD + 3 : HOLD);   // the newest is held a little longer
+        if (i === 0) { mapLoop = mapSeq.length - 1; cutLoop = cutSeq.length - 1; }
       });
       // … and round again into session 1 (never the original map); hold 0, so the wrap lands in step.
       if (all.length > 1) addStep(all[0], 0);
       const loopOpts = (i, seq) => ({ loop: true, loopFrom: all.length > 1 ? i : seq.length - 1 });
+      cutSteps = steps;
       mapSeqNow = { seq: mapSeq, opts: loopOpts(mapLoop, mapSeq) };
       cutStage.play(cutSeq, loopOpts(cutLoop, cutSeq));
       if (!reverted) { mapStage.play(mapSeq, mapSeqNow.opts); mapStage.t0 = cutStage.t0; }   // one clock for both

@@ -235,9 +235,9 @@ The visitor can watch it full screen and save it as a GIF (rendered in the brows
 - **The room's map** starts as the mosaic and reshuffles into the room's map after session 1. Then it moves on one session at a time, in order (after session 2, 3, … up to now), with the room's most in the corner at the end. Then it starts again from session 1, never from the original map. A **revert to original map** button shows the mosaic again and holds it until it is pressed a second time.
 - **The room's composite** starts as the mosaic and is cut straight into the room's composite after session 1. After that it goes from composite to composite through the same sessions: the old pieces stay while the new ones fly out from among them to their places.
 
-The two stages run **in step, on one clock**: at any moment both show the room after the same session, with the same caption ("after session 9 of 36 · Dec 8"). Each session gets 6 seconds, 5 of movement and 1 held, and the newest session is held a little longer. So the map and the composite can be compared directly, and the room can be watched building up session by session.
+The two stages run **in step, on one clock**: at any moment both show the room after the same session, with the same caption ("after session 9 of 36 · Dec 8"). Each session gets 4 seconds, 2.5 of movement and 1.5 held, and the newest session is held a little longer. So the map and the composite can be compared directly, and the room can be watched building up session by session.
 
-Every 20 seconds both stages check for new sessions. When one comes in, both go straight to it, then carry on with the round from session 1, with no jump or reload. The room is recomputed after **every** session (it was every 10).
+Every 20 seconds both stages check for new sessions. When one comes in, both **fast-forward** like a time lapse, at 0.4 s a session (at most about 10 s), from the session on screen to the new one. They hold it, then carry on with the round from session 1, with no jump or reload. The room is recomputed after **every** session (it was every 10).
 
 For projecting, each stage has its own full-screen button, and one more button shows **both side by side in one full screen** (Figure 24).
 

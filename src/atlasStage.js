@@ -256,7 +256,8 @@ export class Stage {
     return this.seq.reduce((s, x, i) => s + (i ? x.dur : 0) + (Number.isFinite(x.hold) ? x.hold : 0), 0);
   }
 
-  frameAt(t) {
+  // Time within the sequence, folded back into the loop.
+  wrap(t) {
     const seq = this.seq;
     if (this.loop) {
       const T = this.duration();
@@ -265,6 +266,24 @@ export class Stage {
       if (this.loopFrom) tk += seq[this.loopFrom].dur;
       if (t > T) t = tk + ((t - tk) % Math.max(1e-3, T - tk));
     }
+    return t;
+  }
+
+  // Index of the sequence entry being shown now (moving into it or holding it).
+  indexNow() {
+    if (!this.seq) return -1;
+    const t = this.wrap((performance.now() - this.t0) / 1000);
+    let acc = 0;
+    for (let i = 0; i < this.seq.length; i++) {
+      acc += (i ? this.seq[i].dur : 0) + this.seq[i].hold;
+      if (t < acc) return i;
+    }
+    return this.seq.length - 1;
+  }
+
+  frameAt(t) {
+    const seq = this.seq;
+    t = this.wrap(t);
     let acc = 0;
     for (let i = 0; i < seq.length; i++) {
       if (i) {
