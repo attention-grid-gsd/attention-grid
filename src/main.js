@@ -14,6 +14,9 @@ const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.id !== id; });
 const uuid = () => crypto.randomUUID();
 const isTest = isTestRun();
+// ?save=0: a dry run. Nothing is written to the database (the session, the results and the most all
+// stay in this browser); the room's numbers are still read, to compare with.
+const noSave = new URLSearchParams(location.search).get('save') === '0';
 
 function participantKey() {
   try {
@@ -37,6 +40,7 @@ async function init() {
   document.querySelectorAll('[data-title]').forEach((el) => { el.textContent = settings.title; });
   if (isLocalMode) $('#mode-note').textContent = 'Local mode — nothing is saved (Supabase not configured).';
   if (isTest) $('#mode-note').textContent += ' Test run.';
+  if (noSave) $('#mode-note').textContent += ' Dry run: nothing is saved.';
 
   if (tooSmall()) { show('screen-mobile'); return; }
   show('screen-start');
@@ -66,7 +70,7 @@ async function startSession(displayName) {
   const attention = inputMode === 'gaze'
     ? (await import('./attention/gaze.js')).createGazeSource()
     : createMouseSource();
-  const logger = createLogger(supabase, sessionId, inputMode);
+  const logger = createLogger(noSave ? null : supabase, sessionId, inputMode);
   const sampler = createRandomSampler(images, settings);
 
   show('screen-grid');
@@ -197,14 +201,14 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
   })).catch((e) => console.warn('drawn to', e));
 
   const qrBox = $('#qr');
-  if (supabase) {
+  if (supabase && !noSave) {
     const url = `${location.origin}/r/${sessionId}`;
     qrBox.innerHTML = '<canvas></canvas><p>Scan to take your results with you</p>';
     QRCode.toCanvas(qrBox.querySelector('canvas'), url, { width: 200, margin: 1 });
     const a = document.createElement('a'); a.href = url; a.textContent = 'open link'; a.target = '_blank';
     qrBox.querySelector('p').append(' · ', a);
   } else {
-    qrBox.innerHTML = '<p class="muted">QR code appears once the database is connected.</p>';
+    qrBox.innerHTML = noSave ? '<p class="muted">Dry run: nothing was saved, so there is no results link.</p>' : '<p class="muted">QR code appears once the database is connected.</p>';
   }
   // The Most (found + composite). Optional: if anything is missing, the end screen stays as it was.
   let mostView = null;
