@@ -35,7 +35,7 @@ Privacy is built into the database. Visitors can insert their own session data b
 
 *Figure 5. Ten random tiles per category: historic art, modern art, news, ads.*
 
-The grid has 1,000 tiles: 250 per category from four public sources. The **found pool** is a second set from the same sources that is never shown in the grid. It exists so that a visitor's most is always an image they haven't seen. It holds 943 images: 250 each from the Art Institute of Chicago (public domain, dated up to 1886), MAdVerse (English ads) and Freedom Forum (front pages of 13 December, papers not in the grid first), and 193 from WikiArt. WikiArt stopped short of 250 because its post-Impressionist works come from few artists, and we capped each artist at 6.
+The grid has 1,000 tiles: 250 per category from four public sources. The **found pool** is a second set from the same sources that is never shown in the grid. It exists so that a visitor's most is always an image they haven't seen. It holds 1,000 images, 250 from each source, the same split as the grid: the Art Institute of Chicago (public domain, dated up to 1886), WikiArt (post-Impressionist styles, from parts of the dataset the grid did not use), MAdVerse (English ads) and Freedom Forum (front pages of 12–13 December, papers not in the grid).
 
 Every image is a square. Art and ads keep only originals between 0.75 and 1.33 wide-to-tall and are centre-cropped. News front pages are about twice as tall as they are wide, so they are cropped from the top, keeping the masthead and the lead story, which is roughly what a phone shows first.
 
@@ -65,7 +65,7 @@ Every image is embedded with CLIP ViT-B/32, the same frozen backbone as in our c
 
 ## E. Text and visual zones
 
-We read text longer than we look at pictures. In a mixed grid, that makes dwell time on a front page and on a painting hard to compare, and text tiles scattered across the grid pull the eyes around in reading patterns. So the grid now has **zones**: the left two columns show only text-heavy images and the other three only visual ones (admin setting; it can also be switched off or mirrored).
+We read text longer than we look at pictures. In a mixed grid, that makes dwell time on a front page and on a painting hard to compare, and text tiles scattered across the grid pull the eyes around in reading patterns. So the grid now takes turns: the first board is all pictures, the next 15 images are all text, then pictures again, and so on. The grid is never split; the whole board changes kind together, and images a visitor keeps stay on across the switch. (Admin setting: batch size, or the older split into a text column block and a picture block, or off.)
 
 ![](figures/10_text_scores.png)
 
@@ -75,9 +75,9 @@ We read text longer than we look at pictures. In a mixed grid, that makes dwell 
 
 ![](figures/11_zone_layout.png)
 
-*Figure 11. The 3 × 5 grid with zones: text on the left, pictures on the right.*
+*Figure 11. Zones as batches: the whole 3 × 5 grid shows a batch of visual images, then a batch of text images, then visual again. Outlined tiles were kept and stay on the board.*
 
-In the grid, 303 of 1,000 tiles are text: all 250 news pages, 39 ads and 14 artworks (illustrated broadsheets, pages, printed fabrics). The found pool is labelled the same way (250 + 36 + 2). Because the text zone is 2 of 5 columns, 40 % of slots show text images, against about 30 % under the old random mix; the category balance now depends on the zone layout, which every session records.
+In the grid, 303 of 1,000 tiles are text: all 250 news pages, 40 ads and 13 artworks (illustrated broadsheets, pages, printed fabrics). The found pool is labelled the same way (250 news, 36 ads, 3 artworks). Because batches alternate, about half of all new images are text, against about 30 % under the old random mix. The category balance now depends on the zone setting, which every session records.
 
 ## F. Segmentation: from images to fragments
 

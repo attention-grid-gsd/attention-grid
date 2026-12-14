@@ -9,13 +9,14 @@
 // - Each visitor has a taste for each category (0–1) and one or two "interests": a random grid image.
 //   Images close to an interest (CLIP cosine) are more likely to be looked at, so attention
 //   gathers in clusters, as it would with real people.
-// - A session shows 60–110 images, 40 % from the text zone and 60 % from the visual zone (like the 3×5 grid).
+// - A session shows 60–110 images in alternating batches of 15 visual and 15 text images (like the 3×5 grid).
 // - Looked-at images get a dwell of ~1.2 s (pictures) or ~2.5 s (text), log-normal; the rest fade unseen.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeRows } from '../src/embeddings.js';
 import { splitSession, computeMost, seededRandom, dot } from '../src/most.js';
+import { zoneOfBatch } from '../src/sampler.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const P = (...a) => join(ROOT, 'public', ...a);
@@ -69,7 +70,7 @@ for (let k = 0; k < N; k++) {
   const started_at = startTime(rnd, k);
   const used = new Set(), exposures = [];
   for (let i = 0; i < n; i++) {
-    const list = rnd() < 0.4 ? text : visual;
+    const list = zoneOfBatch(i, { rows: 3, cols: 5 }) === 'text' ? text : visual;
     let img;
     do { img = list[Math.floor(rnd() * list.length)]; } while (used.has(img.id));
     used.add(img.id);

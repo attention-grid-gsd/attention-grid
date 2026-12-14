@@ -28,12 +28,13 @@ function thumbs(list, imagesById, caption) {
 }
 
 async function main() {
+  const demoP = markDemoPage(); // header checkbox: include / exclude simulated visitors
   if (!supabase && !isDemo()) { $('#all').innerHTML = '<p>The collective view needs the database (Supabase) to be connected.</p>'; return; }
   const includeTest = isTestRun();
   const [res, images, demo] = await Promise.all([
     supabase ? supabase.rpc('collective_stats', { p_include_test: includeTest }) : { data: null },
     loadManifest(),
-    markDemoPage(),
+    demoP,
   ]);
   if (res.error) throw res.error;
   const data = mergeStats(res.data, demo);

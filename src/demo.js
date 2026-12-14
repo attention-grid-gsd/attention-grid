@@ -1,8 +1,14 @@
-// Simulated visitors for presenting (?demo=1 on /all, /mosts, /cloud).
+// Simulated visitors for presenting, on /all, /mosts and /cloud.
 // They live in public/demo/visitors.json (made by analysis/demo_visitors.mjs), are never written to
-// the database and never appear in exports. Every page that shows them says so.
+// the database and never appear in exports. A checkbox in each page's header includes or excludes
+// them (remembered in this browser); ?demo=1 or ?demo=0 in the address overrides it.
 
-export const isDemo = () => new URLSearchParams(location.search).get('demo') === '1';
+const KEY = 'ag-include-simulated';
+export function isDemo() {
+  const q = new URLSearchParams(location.search).get('demo');
+  if (q === '1' || q === '0') return q === '1';
+  try { return localStorage.getItem(KEY) !== '0'; } catch { return true; }
+}
 
 let pending = null;
 export function loadDemo() {
@@ -49,19 +55,22 @@ export function mergeStats(real, demo) {
   return { ...real, sessions: Number(real.sessions || 0) + demo.n_visitors, by_subcategory: [...subs.values()], top_images: top, forgotten: forg };
 }
 
-// A notice at the top of the page, and ?demo=1 kept on the links between pages.
+// The include / exclude checkbox in the page header.
 export async function markDemoPage() {
-  const d = await loadDemo();
-  if (!d) return null;
-  const note = document.createElement('p');
-  note.className = 'demo-note';
-  note.textContent = `Includes ${d.n_visitors} simulated visitors (not real people), for presenting. Remove ?demo=1 from the address to see only real sessions.`;
-  document.querySelector('header.bar')?.after(note);
-  for (const a of document.querySelectorAll('a[href^="/"]')) {
-    const u = new URL(a.href, location.origin);
-    u.searchParams.set('demo', '1');
-    if (new URLSearchParams(location.search).get('test') === '1') u.searchParams.set('test', '1');
-    a.href = u.pathname + u.search;
+  const bar = document.querySelector('header.bar .small');
+  if (bar) {
+    const label = document.createElement('label');
+    label.className = 'sim-toggle';
+    label.innerHTML = '<input type="checkbox"> simulated visitors';
+    const box = label.querySelector('input');
+    box.checked = isDemo();
+    box.onchange = () => {
+      try { localStorage.setItem(KEY, box.checked ? '1' : '0'); } catch { /* private mode */ }
+      const u = new URL(location.href);
+      u.searchParams.delete('demo');
+      location.href = u.pathname + u.search;
+    };
+    bar.append(' · ', label);
   }
-  return d;
+  return loadDemo();
 }

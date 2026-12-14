@@ -8,16 +8,25 @@
 // then a random image from it that hasn't been shown this session and isn't on the board.
 // If a subcategory runs out, its "shown" list resets (repeats allowed).
 //
-// Zones (settings.zoneLayout = 'text-left' | 'text-right' | 'off'): the grid is split into a block of
-// `settings.textCols` columns that only shows text-heavy images (news front pages, text-heavy ads;
-// image.zone === 'text', set by scripts/embeddings/text_zone.py) and the rest, which only shows
-// visual images. We read text longer than pictures, so keeping them apart makes dwell comparable
-// within each zone and lets gaze accuracy be checked per zone.
+// Zones keep text-heavy images (news front pages, text-heavy ads; image.zone === 'text', set by
+// scripts/embeddings/text_zone.py) apart from visual ones. We read text longer than we look at pictures,
+// so keeping them apart makes dwell comparable within each kind.
+//   settings.zoneLayout = 'batches' (default): the whole grid takes turns. The first `batchSize` images
+//     (default: one full board, rows × cols) are visual, the next batch text, then visual again, and so on.
+//     Images someone keeps stay on the board across the switch.
+//   'text-left' | 'text-right': the grid is split; `textCols` columns only show text, the rest visual.
+//   'off': no zones.
 export const zoneOfImage = (img) => img.zone || (img.subcategory === 'news' ? 'text' : 'visual');
+
+// Zone of the n-th image placed in a session (0 = first), for zoneLayout 'batches'.
+export function zoneOfBatch(n, settings) {
+  const size = settings.batchSize > 0 ? settings.batchSize : settings.rows * settings.cols;
+  return Math.floor(n / size) % 2 === 0 ? 'visual' : 'text';
+}
 
 export function zoneOfSlot(slot, settings) {
   const layout = settings.zoneLayout || 'off';
-  if (layout === 'off') return null;
+  if (layout === 'off' || layout === 'batches') return null;
   const cols = settings.cols, textCols = Math.max(0, Math.min(cols, settings.textCols ?? 2));
   const col = slot % cols;
   const isText = layout === 'text-right' ? col >= cols - textCols : col < textCols;
@@ -47,10 +56,14 @@ export function createRandomSampler(images, settings) {
   };
   const pools = { all: poolFor(groups.all), text: poolFor(groups.text), visual: poolFor(groups.visual) };
 
+  let placed = 0; // images placed so far this session (for 'batches')
+
   return {
     name: 'random',
     pickNext({ onBoard, slot }) {
-      let zone = slot === undefined ? null : zoneOfSlot(slot, settings);
+      let zone = settings.zoneLayout === 'batches' ? zoneOfBatch(placed, settings)
+        : slot === undefined ? null : zoneOfSlot(slot, settings);
+      placed++;
       if (zone && !pools[zone].length) zone = null;   // no images for this zone: use everything
       const key = zone || 'all';
       const sub = weightedDraw(pools[key]);

@@ -163,7 +163,8 @@ WIKIART_STYLES = {"Post_Impressionism", "Pointillism", "Fauvism", "Expressionism
                   "Color_Field_Painting", "Minimalism", "Pop_Art", "New_Realism", "Contemporary_Realism"}
 
 
-def wikiart(n: int, exclude: set, have: set, existing=(), artist_cap: int = 6, max_shards: int = 8):
+def wikiart(n: int, exclude: set, have: set, existing=(), artist_cap: int | None = None, max_shards: int = 8):
+    # No per-artist or per-style cap by default, so the found pool gets its full 250 (pass artist_cap to spread it out)
     import pyarrow.parquet as pq
     from huggingface_hub import HfFileSystem
     info = get("https://datasets-server.huggingface.co/info?dataset=huggan/wikiart", Polite(1.0)).json()
@@ -196,7 +197,7 @@ def wikiart(n: int, exclude: set, have: set, existing=(), artist_cap: int = 6, m
             artist = names["artist"][cols["artist"][r].as_py()]
             if style not in WIKIART_STYLES or iid in exclude or iid in have:
                 continue
-            if per_artist.get(artist, 0) >= artist_cap or per_style.get(style, 0) >= style_cap:
+            if artist_cap and (per_artist.get(artist, 0) >= artist_cap or per_style.get(style, 0) >= style_cap):
                 continue
             img = cols["image"][r].as_py()
             try:

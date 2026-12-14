@@ -441,24 +441,49 @@ def fig10(d):
 
 
 def fig11(d):
-    rows, cols, text_cols = 3, 5, 2
-    S, gap = 180, 6
+    """Zones as batches: the whole 3 x 5 grid alternates a batch of visual images and a batch of text images.
+    Images a visitor keeps (outlined) stay on the board when the batch changes."""
+    rows, cols = 3, 5
+    S, gap, pad = 120, 4, 40
     rng = np.random.default_rng(SEED + 1)
     text = [t["id"] for t in d.tiles if t.get("zone") == "text"]
     vis = [t["id"] for t in d.tiles if t.get("zone", "visual") == "visual"]
-    if not text:
-        text = [t["id"] for t in d.tiles if t["subcategory"] == "news"]
-    im = Image.new("RGB", (cols * (S + gap) + gap, rows * (S + gap) + gap + 40), "white")
+    W = cols * (S + gap) - gap
+    H = rows * (S + gap) - gap
+    im = Image.new("RGB", (3 * W + 2 * pad + 2 * gap, H + 60), "white")
     dr = ImageDraw.Draw(im)
-    for r in range(rows):
-        for c in range(cols):
-            iid = rng.choice(text if c < text_cols else vis)
-            im.paste(d.img(iid, S), (gap + c * (S + gap), gap + r * (S + gap)))
-    y = rows * (S + gap) + gap + 6
-    xm = gap + text_cols * (S + gap) - gap // 2
-    dr.line([(xm, 0), (xm, y - 4)], fill="black", width=3)
-    dr.text((gap, y + 6), "TEXT ZONE · news + text-heavy ads", fill="black")
-    dr.text((xm + 10, y + 6), "VISUAL ZONE · art + image ads", fill="black")
+    kept_prev, used = {}, set()
+    def draw_from(pool):
+        while True:
+            iid = rng.choice(pool)
+            if iid not in used:
+                used.add(iid)
+                return iid
+    titles = ["batch 1 · visual", "batch 2 · text", "batch 3 · visual"]
+    for k in range(3):
+        x0 = k * (W + pad + gap)
+        pool = vis if k % 2 == 0 else text
+        kept_now = {}
+        for r in range(rows):
+            for c in range(cols):
+                slot = r * cols + c
+                if slot in kept_prev:
+                    iid, keep = kept_prev[slot], True
+                else:
+                    iid, keep = draw_from(pool), False
+                x, y = x0 + c * (S + gap), r * (S + gap)
+                im.paste(d.img(iid, S), (x, y))
+                if keep:
+                    dr.rectangle([x + 1, y + 1, x + S - 2, y + S - 2], outline="black", width=4)
+                if k < 2 and rng.random() < 0.13:
+                    kept_now[slot] = iid
+        kept_prev = kept_now
+        dr.text((x0, H + 10), titles[k], fill="black")
+        if k < 2:
+            ax = x0 + W + 8
+            dr.line([(ax, H // 2), (ax + pad - 14, H // 2)], fill="black", width=2)
+            dr.polygon([(ax + pad - 10, H // 2), (ax + pad - 18, H // 2 - 5), (ax + pad - 18, H // 2 + 5)], fill="black")
+    dr.text((0, H + 32), "Each batch is one full board (15 images). Outlined: images the visitor kept, which stay on across the switch.", fill="black")
     save_pil(im, "11_zone_layout.png")
 
 

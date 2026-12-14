@@ -196,5 +196,6 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .bars.cluster .bar-label .muted { font-size: .7rem; }
 @media (max-width: 800px) { .bars.cluster .bar-row { grid-template-columns: 150px 1fr 40px; } }
 
-/* ?demo=1: simulated visitors notice */
-.demo-note { margin: 0; padding: 6px 12px; border-bottom: 1px solid #000; font-size: 12px; }
+/* include / exclude simulated visitors */
+.sim-toggle { white-space: nowrap; cursor: pointer; }
+.sim-toggle input { margin: 0 3px 0 0; vertical-align: -1px; }

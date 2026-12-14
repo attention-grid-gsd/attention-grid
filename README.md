@@ -16,7 +16,7 @@ Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and
 | `/cloud` | Map of all 1,000 grid images placed by CLIP similarity, with named clusters and the room's attention as an overlay. Linked from the end screen, so it is seen after the experience, not before |
 | `/admin` | Live settings, image catalog sync, CSV export (password-protected) |
 
-Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`, `prompt=` (seconds between "keep going?" questions, 0 = off), `zones=text-left|text-right|off`, `textcols=`, `lambda=` (The Most).
+Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`, `prompt=` (seconds between "keep going?" questions, 0 = off), `zones=batches|text-left|text-right|off`, `batch=` (images per batch), `textcols=`, `lambda=` (The Most).
 
 Tests: `npm test` (the pure functions in `src/most.js`).
 
@@ -134,4 +134,4 @@ Then push, and on `/admin` click **Sync image catalog** (the manifests gained `z
 **Part 0 (tiles).** The tiles were already real (1,000: 250 each from the Art Institute of Chicago, WikiArt, MAdVerse, Freedom Forum + 19 phone homepages), so they were not replaced. 32 unused `ph_*.webp` placeholders remain on disk; nothing loads them.
 
 ### Text and visual zones
-`text_zone.py` compares each image's CLIP vector with descriptions of text ("a newspaper front page", "a page of printed text", …) and of pictures ("a painting", "a photograph", …). News is always text; other images are text if their score is ≥ 0.5. With `zoneLayout = text-left`, the left `textCols` columns only show text images and the rest only visual ones. We read text longer than we look at pictures, so dwell is compared within a zone, and gaze accuracy can be checked per zone.
+`text_zone.py` compares each image's CLIP vector with descriptions of text ("a newspaper front page", "a page of printed text", …) and of pictures ("a painting", "a photograph", …). News is always text; other images are text if their score is ≥ 0.5. With `zoneLayout = batches` (the default) the whole grid takes turns: the first `batchSize` images (0 = one full board, rows × cols) are visual, the next batch text, and so on; kept images stay on across the switch. `text-left` / `text-right` split the grid instead (`textCols` columns of text). We read text longer than we look at pictures, so dwell is compared within each kind, and gaze accuracy can be checked per kind.
