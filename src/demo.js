@@ -1,21 +1,44 @@
 // Simulated visitors for presenting, on /all, /mosts and /cloud.
 // They live in public/demo/visitors.json (made by analysis/demo_visitors.mjs), are never written to
-// the database and never appear in exports. A checkbox in each page's header includes or excludes
-// them (remembered in this browser); ?demo=1 or ?demo=0 in the address overrides it.
+// the database and never appear in exports. Whenever they are included, the page says so.
+//
+// Public pages: included unless the team turns them off in /admin ("showSimulated").
+// Internal pages (?test=1): a checkbox in the header includes or excludes them (remembered in this
+// browser, default on). ?demo=1 or ?demo=0 in the address overrides both.
+import { supabase } from './supabase.js';
+import { isTestRun } from './config.js';
 
 const KEY = 'ag-include-simulated';
-export function isDemo() {
+const internal = isTestRun();
+
+function localChoice() {
   const q = new URLSearchParams(location.search).get('demo');
   if (q === '1' || q === '0') return q === '1';
+  if (!internal) return null;
   try { return localStorage.getItem(KEY) !== '0'; } catch { return true; }
+}
+
+// Best synchronous guess (used only when the database is missing).
+export function isDemo() { return localChoice() ?? true; }
+
+let enabledP = null;
+export function demoEnabled() {
+  return (enabledP ||= (async () => {
+    const c = localChoice();
+    if (c !== null) return c;
+    if (!supabase) return true;
+    try {
+      const { data } = await supabase.from('config').select('settings').eq('id', 1).maybeSingle();
+      return data?.settings?.showSimulated !== false;
+    } catch { return true; }
+  })());
 }
 
 let pending = null;
 export function loadDemo() {
-  if (!isDemo()) return Promise.resolve(null);
-  return (pending ||= fetch('/demo/visitors.json')
-    .then((r) => (r.ok ? r.json() : null))
-    .catch(() => null));
+  return (pending ||= demoEnabled().then((on) => (on
+    ? fetch('/demo/visitors.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    : null)));
 }
 
 // Rows for a view ('v_most_exposures' or 'v_mosts'), or [] when demo mode is off.
@@ -55,15 +78,18 @@ export function mergeStats(real, demo) {
   return { ...real, sessions: Number(real.sessions || 0) + demo.n_visitors, by_subcategory: [...subs.values()], top_images: top, forgotten: forg };
 }
 
-// The include / exclude checkbox in the page header.
+// The page header: on internal pages a checkbox; on public pages a plain note whenever simulated
+// visitors are included, so nobody mistakes them for real ones.
 export async function markDemoPage() {
   const bar = document.querySelector('header.bar .small');
-  if (bar) {
+  const demo = await loadDemo();
+  if (!bar) return demo;
+  if (internal) {
     const label = document.createElement('label');
     label.className = 'sim-toggle';
     label.innerHTML = '<input type="checkbox"> simulated visitors';
     const box = label.querySelector('input');
-    box.checked = isDemo();
+    box.checked = !!demo;
     box.onchange = () => {
       try { localStorage.setItem(KEY, box.checked ? '1' : '0'); } catch { /* private mode */ }
       const u = new URL(location.href);
@@ -71,6 +97,12 @@ export async function markDemoPage() {
       location.href = u.pathname + u.search;
     };
     bar.append(' · ', label);
+  } else if (demo) {
+    const note = document.createElement('span');
+    note.className = 'sim-note';
+    note.textContent = `includes ${demo.n_visitors} simulated visitors`;
+    note.title = 'Simulated visitors run through the site\'s own code to show how the piece fills up. They are never stored with real sessions.';
+    bar.append(' · ', note);
   }
-  return loadDemo();
+  return demo;
 }

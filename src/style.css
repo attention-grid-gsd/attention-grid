@@ -198,4 +198,5 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 
 /* include / exclude simulated visitors */
 .sim-toggle { white-space: nowrap; cursor: pointer; }
+.sim-note { white-space: nowrap; font-style: italic; }
 .sim-toggle input { margin: 0 3px 0 0; vertical-align: -1px; }

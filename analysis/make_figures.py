@@ -572,7 +572,15 @@ def fig14(d):
 # ------------------------------------------------------------------ 15–17 The Most (simulated)
 
 def render_recipe(d, recipe, size=None):
-    """Python twin of src/composite.js: same recipe → same picture."""
+    """The composite as the site draws it: analysis/render_composites.py renders each recipe with
+    src/composite.js in a browser. Without that render, a plain placement (no grid style) stands in."""
+    import hashlib
+    items = ",".join(f"{i['fragment_id']}:{i['x']}:{i['y']}:{i['scale']}:{i['z']}" for i in recipe["items"])
+    png = ROOT / "analysis" / "out" / "composites" / f"{hashlib.sha1(items.encode()).hexdigest()[:16]}.png"
+    if png.exists():
+        im = Image.open(png).convert("RGB")
+        return im.resize((size, size), Image.LANCZOS) if size else im
+    print("  (no browser render for a composite: run analysis/render_composites.py)")
     R = recipe["size"]
     out = Image.new("RGB", (R, R), recipe.get("background", "#ffffff"))
     for it in sorted(recipe["items"], key=lambda i: i["z"]):

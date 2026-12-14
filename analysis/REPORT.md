@@ -16,8 +16,8 @@ The course theme is *all images are found*. Nothing in the pipeline generates pi
 |---|---|
 | Mo, Annie | Concept, decisions, accounts, MVP: grid engine, logging, results + QR, `/all`, `/admin`; the first 240 tiles, then 1,000 |
 | Yolanda | Webcam gaze input: calibration, two engines (MediaPipe iris + ridge regression, and WebGazer), fallback to the mouse |
-| Yasmine | Project lead from 13 Dec: The Most (found + composite, personal + room), found pool, embeddings, segmentation, zones, timing and keep-going prompt, this report |
-| Leah | Final report and presentation |
+| Yasmine | Project lead: The Most (found + composite, personal + room), found pool, embeddings, segmentation, zones, timing and keep-going prompt, this report |
+| Lia | Final report and presentation |
 
 ## B. Platform
 
