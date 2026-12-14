@@ -170,8 +170,8 @@ Sessions store the settings they ran with, so sessions from before and after the
 The CLIP map (section D) is now part of what everyone sees. At the end of a session the results open with an animation that loops:
 
 1. **The map.** All 1,000 grid images in their CLIP positions.
-2. **Reshuffled by you.** Every image moves to a spiral ordered by similarity to the visitor's most: the images most like what they kept gather in the centre, the least like it end at the edge. Kept images grow with their dwell; images they let fade shrink and dim.
-3. **Your most** appears in the centre.
+2. **Reshuffled by you.** Every image moves onto a spiral. The images the visitor kept take the centre, the longest-held in the very middle, and grow with their dwell. Around them come the images most like any one of them (highest CLIP similarity to the nearest kept image), and the edge holds what is least like anything they kept. Images they let fade shrink and dim. The spiral is spaced by area, so the large kept images ring the centre instead of covering each other.
+3. **Your most** appears beside the circle.
 4. **Cut.** The images behind the composite enlarge, crop to their fragments' grid rectangles (turning grey as they go) and move into place while the rest of the map fades. The finished collage is drawn over them.
 
 The visitor can watch it full screen and save it as a GIF (rendered in the browser with `gifenc`, about 25 seconds and a few MB). The shared results link (`/r/…`) shows the same animation.
@@ -184,12 +184,12 @@ The visitor can watch it full screen and save it as a GIF (rendered in the brows
 
 ![](figures/25_maps_before_after.png)
 
-*Figure 25. Before: all 1,000 grid images on their CLIP map. After: the same images reshuffled around the most of a visitor who kept mostly historic art, one who kept mostly news, one who kept mostly ads, and the room (all 36 simulated visitors). Each image moves to a spiral ordered by similarity to that most; kept images grow with their dwell, images let fade shrink and dim. Drawn by the site's own code (`analysis/render_maps.py`).*
+*Figure 25. Before: all 1,000 grid images on their CLIP map. After: the same images reshuffled around what was kept by a visitor who kept mostly historic art, one who kept mostly news, one who kept mostly ads, and the room (all 36 simulated visitors). Kept images take the centre (the room: the 40 images it looked at longest), each ringed by the images most like it; the edge holds what is least like anything kept. Kept images grow with their dwell; images let fade shrink and dim. Drawn by the site's own code (`analysis/render_maps.py`).*
 
-- **The map's islands dissolve.** In the CLIP map, art and the feed are separate continents (section D). After the reshuffle there is one disc, ordered by a single question: how close is each image to this visitor's most?
-- **Each visitor gets a different centre.** For the historic-art visitor the centre fills with engravings and drawings; for the news visitor it fills with front pages.
-- **Kept images are not always in the centre.** The spiral follows the most, which also pushes away from what was let go, so a kept image that is unlike the rest of what someone kept stays out at the edge, large but far away.
-- **The room fills up.** With 36 visitors almost every image was kept by someone, so the room's map is crowded with large tiles. With real visitors, its centre will show what the room agrees on.
+- **The map's islands dissolve.** In the CLIP map, art and the feed are separate continents (section D). After the reshuffle there is one disc, ordered by a single question: how close is each image to something this visitor kept?
+- **Each visitor gets a different centre, and the ring around it shows their taste spreading.** The images that move inwards were never chosen; they rise only because they resemble something that was.
+- **Nobody keeps just one thing.** The simulated visitors keep mostly one category but not only that one, so every centre is mixed. Real visitors will be the test.
+- **The room's centre is mixed too.** With 36 visitors almost every image was kept by someone, so the room's map is crowded with large tiles. With real visitors, its centre will show what the room agrees on.
 
 **The room, live.** `/all` now opens with two stages built the same way for everyone together: the room's map reshuffled around the room's most, and the same map cut into the room's composite. They check for new sessions every 20 seconds. When one arrives, both move from where they are to the new arrangement; nothing jumps or reloads. Each stage has a full-screen button, so the two can be projected on the wall during the presentation.
 

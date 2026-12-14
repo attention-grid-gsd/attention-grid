@@ -42,34 +42,54 @@ export function mapPose(A, caption = '1,000 images, placed by what CLIP sees in 
   return { sprites, bg: 0, caption };
 }
 
-// Reshuffle around a target vector: every image is re-placed on a spiral (golden angle) in order of
-// similarity, so the images most like it gather in the centre and the least like it end at the edge.
+// Reshuffle around what was kept: every image is re-placed on a spiral (golden angle). The kept images
+// take the centre (longest looked at in the very middle); around them come the images most like any
+// one of them; the edge holds what is least like anything kept. (At most 40 anchors: for the room,
+// the 40 images it looked at longest.) With nothing kept, the order follows `vec` (the most) instead.
 // kept: Map<id, weight>; letGo: Set<id>; shown: Set<id> (optional).
 export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set(), shown = null, caption }) {
+  const maxW = Math.max(1, ...kept.values());
+  const anchors = [...kept].sort((a, b) => b[1] - a[1]).slice(0, 40)
+    .map(([id, w]) => ({ id, w, v: vectors?.get(id) })).filter((a) => a.v);
+  const anchorScore = new Map(anchors.map((a) => [a.id, 2 + a.w / maxW]));   // kept: always first, by dwell
   const sims = A.items.map((it) => {
     const v = vectors?.get(it.id);
-    return { it, s: v && vec ? dot(v, vec) : 0 };
+    if (!v) return { it, s: -1 };
+    if (anchorScore.has(it.id)) return { it, s: anchorScore.get(it.id) };
+    if (anchors.length) { let m = -1; for (const a of anchors) m = Math.max(m, dot(v, a.v)); return { it, s: m }; }
+    return { it, s: vec ? dot(v, vec) : 0 };
   });
   const order = [...sims].sort((a, b) => b.s - a.s || (a.it.id < b.it.id ? -1 : 1));
   const rank = new Map(order.map((x, i) => [x.it.id, i]));
   const N = order.length, golden = Math.PI * (3 - Math.sqrt(5));
-  const maxW = Math.max(1, ...kept.values());
-  const sprites = new Map();
+  // Sizes first: the anchors (what was kept longest) grow with dwell; other kept images a little.
+  const look = new Map();
   for (const { it } of sims) {
-    const i = rank.get(it.id), rf = i / (N - 1);
-    const ang = i * golden, r = 0.46 * Math.sqrt((i + 0.5) / N);
     let w = BASE_W, a = 0.85, z = 1;
-    if (kept.has(it.id)) { w = BASE_W * (1.8 + 2.6 * Math.sqrt(kept.get(it.id) / maxW)); a = 1; z = 10 + kept.get(it.id) / maxW; }
+    if (anchorScore.has(it.id)) { const f = kept.get(it.id) / maxW; w = BASE_W * (1.8 + 2.6 * Math.sqrt(f)); a = 1; z = 10 + f; }
+    else if (kept.has(it.id)) { w = BASE_W * 1.2; a = 1; z = 5; }
     else if (letGo.has(it.id)) { w = BASE_W * 0.7; a = 0.28; z = 0; }
     else if (shown && !shown.has(it.id)) { w = BASE_W * 0.85; a = 0.55; }
-    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: 0.5 + r * Math.cos(ang), y: 0.5 + r * Math.sin(ang), w, h: w, a, c: 0, z, d: rf * 0.4 });
+    look.set(it.id, { w, a, z });
   }
+  // Then the spiral, spaced by area: each image takes room in proportion to its size, so the large
+  // kept images ring the centre instead of piling up on it.
+  const total = order.reduce((s, x) => s + look.get(x.it.id).w ** 2, 0);
+  const sprites = new Map();
+  let cum = 0;
+  order.forEach(({ it }, i) => {
+    const { w, a, z } = look.get(it.id);
+    const r = 0.46 * Math.sqrt((cum + (w * w) / 2) / total);
+    cum += w * w;
+    const ang = i * golden;
+    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: 0.5 + r * Math.cos(ang), y: 0.5 + r * Math.sin(ang), w, h: w, a, c: 0, z, d: (i / (N - 1)) * 0.4 });
+  });
   return { sprites, bg: 0, caption };
 }
 
 export function withMost(pose, mostImg, caption) {
   const sprites = new Map(pose.sprites);
-  if (mostImg) sprites.set('most', { kind: 'image', ref: mostImg, x: 0.5, y: 0.5, w: 0.2, h: 0.2, a: 1, c: 0, z: 50, d: 0 });
+  if (mostImg) sprites.set('most', { kind: 'image', ref: mostImg, x: 0.89, y: 0.89, w: 0.18, h: 0.18, a: 1, c: 0, z: 50, d: 0 });
   return { ...pose, sprites, caption: caption ?? pose.caption };
 }
 
@@ -298,7 +318,7 @@ export async function personalStage(el, { kept, letGo, shown, most, srcFor, titl
     el.hidden = false;
     const stage = new Stage(canvas, A, { title, srcFor });
     const map = mapPose(A);
-    const sh = shufflePose(A, { vec, vectors: emb.vectors, kept: new Map(kept.map((k) => [k.id, k.w])), letGo: new Set(letGo), shown: new Set(shown), caption: 'reshuffled by what you kept and let go' });
+    const sh = shufflePose(A, { vec, vectors: emb.vectors, kept: new Map(kept.map((k) => [k.id, k.w])), letGo: new Set(letGo), shown: new Set(shown), caption: 'reshuffled: what you kept in the centre, then what is most like it' });
     const seq = [{ pose: map, hold: 1.2 }, { pose: sh, dur: 3, hold: 0.8 }, { pose: withMost(sh, mostImg, 'your most: the image most like what you kept'), dur: 0.8, hold: 1.6 }];
     if (col) {
       const pre = preCollagePose(sh, col);

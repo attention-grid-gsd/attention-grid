@@ -35,7 +35,7 @@ export async function roomLive(mapEl, cutEl, { supabase, images, includeTest, la
       const kept = new Map(split.kept.map((k) => [k.id, k.w]));
       const letGo = new Set(split.letGo.filter((id) => !kept.has(id)));
       const label = `${n} session${n === 1 ? '' : 's'}`;
-      const sh = shufflePose(A, { vec: ctx.imageVectors.get(most.most_image_id), vectors: ctx.imageVectors, kept, letGo, caption: `reshuffled by what ${label} kept` });
+      const sh = shufflePose(A, { vec: ctx.imageVectors.get(most.most_image_id), vectors: ctx.imageVectors, kept, letGo, caption: `reshuffled: what ${label} looked at longest in the centre` });
       const mostImg = await loadImage(srcFor(most.most_image_id));
       const shm = withMost(sh, mostImg, `the room's most · ${label}`);
       mapStage.play([
