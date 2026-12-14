@@ -9,7 +9,7 @@
     "prebuild": "node scripts/copy-mediapipe.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/most.test.js src/ranknet.test.js src/relief.test.js"
+    "test": "node --test src/most.test.js src/ranknet.test.js src/sculpture.test.js"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.4.0",

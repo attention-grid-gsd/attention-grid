@@ -26,7 +26,7 @@
       <button id="compose" disabled>Compose ↗</button>
     </div>
     <dialog id="studio" aria-labelledby="poster-title">
-      <header><button id="back">← Cloud</button><strong id="poster-title">My poster</strong><button id="relief">3D relief</button><button id="png">Save PNG ↓</button></header>
+      <header><button id="back">← Cloud</button><strong id="poster-title">My poster</strong><button id="sculpture">Sculpture</button><button id="png">Save PNG ↓</button></header>
       <div class="desk">
         <div class="paper"><canvas id="poster" width="2000" height="2500"></canvas>
           <div id="model" hidden></div>
@@ -55,13 +55,19 @@
           <small>Drag images to arrange them. The blue outline stays off your 2,000 × 2,500 px print. Save before leaving this page.</small>
           </div>
           <div id="print-options" hidden>
-            <strong>Relief · 100 × 125 mm</strong>
-            <p>Drag to orbit. Scroll to zoom. Light areas rise above a flat 2 mm base.</p>
-            <label>Relief depth <output id="depth-label">3 mm</output></label>
-            <input aria-label="Relief depth" id="depth" type="range" min="1" max="6" step="0.5" value="3">
-            <label>Raise dark areas <input type="checkbox" id="invert"></label>
+            <strong>Attention Sculpture</strong>
+            <small id="origin"></small>
+            <div id="palette-strip"></div>
+            <p>Each image shapes a fold. Its position sets the height and direction. Larger images and higher-ranked picks push farther out.</p>
+            <label>Twist <output id="turn-value"></output></label>
+            <input aria-label="Twist" id="turn" type="range" min="-180" max="180" step="5" value="95">
+            <label>Fold strength <output id="strength-value"></output></label>
+            <input aria-label="Fold strength" id="strength" type="range" min="0" max="100" value="75">
+            <label>Finish <select id="finish"><option>Image colours</option><option>Porcelain</option><option>Bronze</option></select></label>
+            <small>Drag to rotate · Scroll to zoom</small>
+            <strong id="dimensions"></strong>
             <button id="stl" disabled>Download STL ↓</button>
-            <small>Single material · millimetres. Place the flat side on the print bed. Check the slice before printing.</small>
+            <small>STL stores shape only. Import in millimetres with the flat base down. Check overhangs and supports in your slicer.</small>
           </div>
           <small id="notice" role="status"></small>
         </aside>

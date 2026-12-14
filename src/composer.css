@@ -68,3 +68,4 @@
  #palette {order:5;flex-basis:100%}
  #ai-start {font-size:12px;padding:6px}
 }
+#palette-strip {display:flex; height:14px;gap:2px} #studio #print-options p{margin:0;line-height:1.45} #print-options select{max-width:65%}

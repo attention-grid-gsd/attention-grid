@@ -122,7 +122,7 @@ function refresh() {
   el('raise').disabled = active === layers.at(-1);
   const failed = layers.some(l => l.img.complete && !l.img.naturalWidth);
   el('png').disabled = layers.some(l => !l.img.naturalWidth);
-  el('relief').disabled = el('png').disabled;
+  el('sculpture').disabled = el('png').disabled;
   el('notice').textContent = failed ? 'Image unavailable. Remove it or try again.' : el('png').disabled ? 'Loading images…' : '';
   preview();
 }
@@ -287,27 +287,28 @@ function exitModel() {
   model?.dispose(); model=null;
   el('model').hidden=el('print-options').hidden=true;
   poster.hidden=el('edits').hidden=false;
-  el('relief').textContent='3D relief';
+  el('sculpture').textContent='Sculpture';
   el('stl').disabled=true;
   el('notice').textContent='';
 }
 dialog.addEventListener('close',exitModel);
-el('relief').onclick=async()=>{
+el('sculpture').onclick=async()=>{
   if(model) return exitModel();
-  el('relief').disabled=true;
+  el('sculpture').disabled=true;
   try {
-    const {buildPreview}=await import('./reliefView.js');
+    const {buildPreview}=await import('./sculptureView.js');
     if(!dialog.open) return;
     const raster=document.createElement('canvas');
     raster.width=201;raster.height=251;
     render(raster,false);
     el('model').hidden=el('print-options').hidden=false;
+    dialog.scrollTop=0; el('print-options').parentElement.scrollTop=0;
     poster.hidden=el('edits').hidden=true;
-    el('relief').textContent='Edit poster';
-    model=buildPreview(el('model'),raster);
+    el('sculpture').textContent='Edit poster';
+    model=buildPreview(el('model'),raster,layers,ranked,personal);
     el('stl').disabled=false;
-  } catch(e) { exitModel();el('notice').textContent='Relief failed to load. Try again.';console.warn(e); }
-  finally {el('relief').disabled=false;}
+  } catch(e) { exitModel();el('notice').textContent='Sculpture failed to load. Try again.';console.warn(e); }
+  finally {el('sculpture').disabled=false;}
 };
-for(const id of ['invert','depth']) el(id).oninput=()=>model?.update();
+for(const id of ['turn','strength','finish']) el(id).oninput=()=>model?.update();
 el('stl').onclick=()=>model?.download();
