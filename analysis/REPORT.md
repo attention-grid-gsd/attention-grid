@@ -180,6 +180,17 @@ The visitor can watch it full screen and save it as a GIF (rendered in the brows
 
 *Figure 23. Six frames of one test session's loop: the map, the reshuffle, the most in the centre, the cut, the arranged pieces, the finished composite.*
 
+**Before and after.** Figure 25 holds the reshuffle still. On the left is the CLIP map as it is; on the right are the same 1,000 images rearranged for three simulated visitors and for the room.
+
+![](figures/25_maps_before_after.png)
+
+*Figure 25. Before: all 1,000 grid images on their CLIP map. After: the same images reshuffled around the most of a visitor who kept mostly historic art, one who kept mostly news, one who kept mostly ads, and the room (all 36 simulated visitors). Each image moves to a spiral ordered by similarity to that most; kept images grow with their dwell, images let fade shrink and dim. Drawn by the site's own code (`analysis/render_maps.py`).*
+
+- **The map's islands dissolve.** In the CLIP map, art and the feed are separate continents (section D). After the reshuffle there is one disc, ordered by a single question: how close is each image to this visitor's most?
+- **Each visitor gets a different centre.** For the historic-art visitor the centre fills with engravings and drawings; for the news visitor it fills with front pages.
+- **Kept images are not always in the centre.** The spiral follows the most, which also pushes away from what was let go, so a kept image that is unlike the rest of what someone kept stays out at the edge, large but far away.
+- **The room fills up.** With 36 visitors almost every image was kept by someone, so the room's map is crowded with large tiles. With real visitors, its centre will show what the room agrees on.
+
 **The room, live.** `/all` now opens with two stages built the same way for everyone together: the room's map reshuffled around the room's most, and the same map cut into the room's composite. They check for new sessions every 20 seconds. When one arrives, both move from where they are to the new arrangement; nothing jumps or reloads. Each stage has a full-screen button, so the two can be projected on the wall during the presentation.
 
 ![](figures/24_room_live.png)
