@@ -255,3 +255,7 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .end-bottom .qr canvas { margin: 0; }
 .drawn { margin-top: 2rem; }
 @media (max-width: 760px) { .thumbs3.six { grid-template-columns: repeat(3, 1fr); } }
+
+/* /all: within each category */
+.within h4 { margin: 1rem 0 .2rem; font-size: .9rem; }
+.within .bars.cluster .bar-row { grid-template-columns: 230px 1fr 48px; }

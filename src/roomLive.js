@@ -1,12 +1,10 @@
 // /all: the room, live. Two stages, each with a full-screen button, plus one full screen with both side
-// by side (for projecting). Neither ever stands still, and neither goes back to the original map
-// unless the page is reloaded (or, for the map, "revert to original map" is pressed):
-//   the map         the t-SNE mosaic → the room's map, then on through the room's maps as the sessions
-//                   came in (after 1 session, 2, …, now), and round again from the first of those
-//   the composite   the t-SNE mosaic → cut straight into the room's composite, then from composite to
-//                   composite through the same steps
-// Every `intervalS` seconds they check for new sessions; when there are some, both move on from where
-// they are. The gallery below shows the room's map and composite after every session.
+// by side (for projecting). They play the sessions in order, in step: at any moment both show the room
+// after the same session (1, 2, 3, … now), with the same caption, so the two can be compared and the
+// progression read. Then round again from session 1 (never back to the original map unless the page is
+// reloaded or "revert to original map" is pressed). Every `intervalS` seconds they check for new
+// sessions; a new one is shown at once, then the round continues. The gallery below shows the room
+// after every 5 sessions, and now.
 import {
   loadAtlas, Stage, stageFrame, mapPose, shufflePose, withMost, prepareCollage, preCollagePose,
   collagePose, finishedPose, swapCollagePose, drawStill, stillFigure, preloadHires,
@@ -15,8 +13,9 @@ import { loadImage } from './composite.js';
 import { fetchAll, loadMostContext, allImagesById, imageUrl } from './mostView.js';
 import { splitRoom, computeRoomMost } from './most.js';
 
-const MAP_STEPS = 8;   // at most this many variations in the map's loop
-const CUT_STEPS = 6;   // … and in the composite's
+const SLOT = 6;          // seconds per session: 5 s moving, then held
+const MOVE = 5;
+const GALLERY_EVERY = 5; // the gallery: the room after every 5th session, and now
 
 // Sessions in start order → key → index.
 function sessionOrder(rows) {
@@ -24,14 +23,6 @@ function sessionOrder(rows) {
   for (const r of rows) if (!seen.has(r.session_key)) seen.set(r.session_key, r.started_at);
   const list = [...seen].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
   return { list, index: new Map(list.map(([k], i) => [k, i])) };
-}
-
-// Up to `m` of the steps 1…n, evenly spread, always ending with n.
-function pick(n, m) {
-  if (n <= m) return Array.from({ length: n }, (_, i) => i + 1);
-  const out = new Set();
-  for (let i = 0; i < m; i++) out.add(Math.max(1, Math.round(((i + 1) / m) * n)));
-  return [...out];
 }
 
 const plural = (n) => `${n} session${n === 1 ? '' : 's'}`;
@@ -49,7 +40,7 @@ export async function roomLive(mapEl, cutEl, {
   const map = mapPose(A);
 
   // "revert to original map": holds the mosaic until pressed again (then the live map carries on).
-  let reverted = false, mapSeq = null;
+  let reverted = false, mapSeqNow = null;
   const revert = document.createElement('button');
   revert.type = 'button'; revert.className = 'link'; revert.textContent = 'revert to original map';
   mapEl.querySelector('.stage-tools').append(' · ', revert);
@@ -57,7 +48,12 @@ export async function roomLive(mapEl, cutEl, {
     reverted = !reverted;
     revert.textContent = reverted ? 'back to the live map' : 'revert to original map';
     if (reverted) mapStage.play([{ pose: mapStage.snapshot(), hold: 0 }, { pose: { ...map, caption: 'the original map: 1,000 images, placed by what CLIP sees in them' }, dur: 2.5, hold: Infinity }]);
-    else if (mapSeq) playMap(mapSeq, true);
+    else if (mapSeqNow) {
+      // back in step with the composite: same clock, from the current frame
+      const t0 = cutStage.t0;
+      mapStage.play(mapSeqNow.seq, mapSeqNow.opts);
+      mapStage.t0 = t0;
+    }
   };
 
   // Both stages side by side in one full screen.
@@ -91,19 +87,11 @@ export async function roomLive(mapEl, cutEl, {
     const split = splitRoom(sub, { zoneOf: ctx.zoneOf });
     const kept = new Map(split.kept.map((k) => [k.id, k.w]));
     const letGo = new Set(split.letGo.filter((id) => !kept.has(id)));
-    const pose = result && shufflePose(A, { vec: ctx.imageVectors.get(result.most_image_id), vectors: ctx.imageVectors, kept, letGo, caption: `the room's map after ${plural(n)}` });
+    const pose = result && shufflePose(A, { vec: ctx.imageVectors.get(result.most_image_id), vectors: ctx.imageVectors, kept, letGo, caption: '' });
     const s = { key, n, result, pose, kept, date: order.list[n - 1][1], col: null };
-    s.colP = () => (s.col ||= result ? prepareCollage(result.most_composite, srcFor) : Promise.resolve(null));
+    s.colP = () => (s.col ||= result ? prepareCollage(result.most_composite, srcFor, { pixelRatio: 0.6 }) : Promise.resolve(null));
     steps.set(n, s);
     return s;
-  }
-
-  function playMap(seq, fromNow) {
-    mapSeq = seq;
-    if (reverted) return;
-    const head = [{ pose: mapStage.snapshot(), hold: 0 }];
-    if (!fromNow) head.push({ pose: map, dur: 1.2, hold: 1.2 });   // the first time: from the original map
-    mapStage.play([...head, ...seq, { ...seq[0], dur: 3, hold: 0 }], { loop: true, loopFrom: head.length });
   }
 
   let lastSig = null, busy = false, first = true;
@@ -119,46 +107,52 @@ export async function roomLive(mapEl, cutEl, {
       lastSig = sig;
       if (textEl) import('./summaryText.js').then((T) => T.roomSummary(textEl, rows, images)).catch(() => {});
 
-      // The map: through the room's maps over time, the latest with the room's most.
-      const mapSteps = pick(n, MAP_STEPS).map((k) => step(rows, order, k)).filter((s) => s.pose);
-      if (!mapSteps.length) return;
-      const now = mapSteps[mapSteps.length - 1];
-      const mostImg = await loadImage(srcFor(now.result.most_image_id));
-      const nowPose = withMost({ ...now.pose, caption: `the room now · ${plural(n)}` }, mostImg, `the room's most · ${plural(n)}`);
-      await preloadHires([...now.kept].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([id]) => id), srcFor);
-      playMap([
-        ...mapSteps.slice(0, -1).map((s) => ({ pose: s.pose, dur: 3, hold: 1.5 })),
-        { pose: { ...now.pose, caption: `the room now · ${plural(n)}` }, dur: 3, hold: 2 },
-        { pose: nowPose, dur: 0.8, hold: 5 },
-      ], !first);
+      // Every session, in order, both stages in step. The first time from session 1; after an update
+      // the newest session first, then the round from session 1.
+      const all = [];
+      for (let k = 1; k <= n; k++) {
+        const st = step(rows, order, k);
+        if (!st.pose) continue;
+        all.push({ st, col: await st.colP() });
+      }
+      if (!all.length) return;
+      const last = all[all.length - 1];
+      const mostImg = await loadImage(srcFor(last.st.result.most_image_id));
+      await preloadHires([...last.st.kept].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([id]) => id), srcFor);
+      const date = (d) => (d ? ` · ${new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '');
+      const cap = (st) => (st.n === n ? `now · after session ${st.n} of ${n}${date(st.date)}` : `after session ${st.n} of ${n}${date(st.date)}`);
+      const order1 = first ? all : [last, ...all];
+      const loopAt = first ? 0 : 1;   // position in order1 where the round starts
 
-      // The composite: straight from the map into the first composite, then composite to composite.
-      const cuts = [];
-      for (const k of pick(n, CUT_STEPS)) {
-        const s = step(rows, order, k);
-        const col = await s.colP();
-        if (col) cuts.push({ s, col });
-      }
-      if (cuts.length) {
-        // The first time from the original map; later from wherever the stage is (a composite).
-        const seq = [{ pose: cutStage.snapshot(), hold: 0 }];
-        if (first) seq.push({ pose: map, dur: 1.2, hold: 1.2 });
-        let prev = first ? null : seq[0].pose, loopFrom = 0;
-        const add = (c, i, label) => {
-          const pre = prev ? swapCollagePose(prev, c.col, i + 1) : preCollagePose(map, c.col);
-          const co = collagePose(pre, c.col, label);
-          const fin = finishedPose(co, c.col, label);
-          seq.push({ pose: pre, dur: prev ? 0.8 : 0.6, hold: 0 }, { pose: co, dur: 3, hold: 0.4 }, { pose: fin, dur: 1, hold: c.s.n === n ? 7 : 3.5 });
-          prev = fin;
-        };
-        cuts.forEach((c, i) => {
-          add(c, i, c.s.n === n ? `the room's composite now · ${plural(n)}` : `the room's composite after ${plural(c.s.n)}`);
-          if (i === 0) loopFrom = seq.length - 1;
-        });
-        // … and round again: from the last composite into the first (never back to the map).
-        if (cuts.length > 1) add(cuts[0], cuts.length, `the room's composite after ${plural(cuts[0].s.n)}`);
-        cutStage.play(seq, { loop: true, loopFrom: cuts.length > 1 ? loopFrom : seq.length - 1 });
-      }
+      const mapSeq = [{ pose: mapStage.snapshot(), hold: 0 }];
+      const cutSeq = [{ pose: cutStage.snapshot(), hold: 0 }];
+      if (first) { mapSeq.push({ pose: map, dur: 1.2, hold: 1.2 }); cutSeq.push({ pose: map, dur: 1.2, hold: 1.2 }); }
+      let prevCut = first ? null : cutSeq[0].pose, mapLoop = 0, cutLoop = 0;
+      // One session: MOVE seconds of movement on both stages, then both hold until SLOT.
+      const addStep = ({ st, col }, hold) => {
+        const c = cap(st);
+        const pose = st === last.st ? withMost({ ...st.pose, caption: c }, mostImg, c) : { ...st.pose, caption: c };
+        mapSeq.push({ pose, dur: MOVE - 1, hold: 0 }, { pose, dur: 1, hold });
+        if (col) {
+          const pre = prevCut ? swapCollagePose(prevCut, col, st.n) : preCollagePose(map, col);
+          const co = collagePose(pre, col, c);
+          const fin = finishedPose(co, col, c);
+          cutSeq.push({ pose: pre, dur: 0.8, hold: 0 }, { pose: co, dur: 3, hold: 0.2 }, { pose: fin, dur: 1, hold });
+          prevCut = fin;
+        } else {
+          cutSeq.push({ pose: cutSeq[cutSeq.length - 1].pose, dur: MOVE, hold });   // no composite: stay
+        }
+      };
+      order1.forEach((x, i) => {
+        addStep(x, x === last ? SLOT - MOVE + 4 : SLOT - MOVE);   // the newest is held a little longer
+        if (i === loopAt) { mapLoop = mapSeq.length - 1; cutLoop = cutSeq.length - 1; }
+      });
+      // … and round again into session 1 (never the original map); hold 0, so the wrap lands in step.
+      if (all.length > 1) addStep(all[0], 0);
+      const loopOpts = (i, seq) => ({ loop: true, loopFrom: all.length > 1 ? i : seq.length - 1 });
+      mapSeqNow = { seq: mapSeq, opts: loopOpts(mapLoop, mapSeq) };
+      cutStage.play(cutSeq, loopOpts(cutLoop, cutSeq));
+      if (!reverted) { mapStage.play(mapSeq, mapSeqNow.opts); mapStage.t0 = cutStage.t0; }   // one clock for both
       first = false;
       renderGallery(rows, order).catch((e) => console.warn('room gallery:', e));
     } catch (e) {
@@ -176,7 +170,10 @@ export async function roomLive(mapEl, cutEl, {
       const n = order.list.length;
       let strip = galleryEl.querySelector('.timeline');
       if (!strip) { strip = document.createElement('div'); strip.className = 'timeline'; galleryEl.append(strip); }
-      for (let k = 1; k <= n; k++) {
+      const ks = [];
+      for (let k = GALLERY_EVERY; k <= n; k += GALLERY_EVERY) ks.push(k);
+      if (ks[ks.length - 1] !== n) ks.push(n);   // and now
+      for (const k of ks) {
         const s = step(rows, order, k);
         if (cards.get(k)?.key === s.key || !s.pose) continue;
         const date = s.date ? new Date(s.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
@@ -190,9 +187,9 @@ export async function roomLive(mapEl, cutEl, {
         if (old) old.replaceWith(el);
         else strip.append(el);
         cards.set(k, { key: s.key, el });
-        if (k % 4 === 0) await new Promise((r) => setTimeout(r));   // let the stages breathe
+        await new Promise((r) => setTimeout(r));   // let the stages breathe
       }
-      for (const [k, c] of cards) if (k > n) { c.el.remove(); cards.delete(k); }
+      for (const [k, c] of cards) if (!ks.includes(k)) { c.el.remove(); cards.delete(k); }
       if (!strip.dataset.scrolled) { strip.scrollLeft = strip.scrollWidth; strip.dataset.scrolled = '1'; }
     } finally { galleryBusy = false; }
   }

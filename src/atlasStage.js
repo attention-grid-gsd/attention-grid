@@ -131,7 +131,7 @@ export function withMost(pose, mostImg, caption) {
 }
 
 // Everything needed to cut a composite: placements, loaded tile images, the finished picture.
-export async function prepareCollage(recipe, srcFor) {
+export async function prepareCollage(recipe, srcFor, { pixelRatio = 1 } = {}) {
   if (!recipe?.items?.length) return null;
   const fr = await loadFragments(recipe.fragments_version);
   if (!fr) return null;
@@ -139,7 +139,7 @@ export async function prepareCollage(recipe, srcFor) {
   const imgs = new Map();
   await Promise.all([...new Set(grid.placements.map((p) => p.image))].map(async (id) => imgs.set(id, await loadImage(srcFor(id)))));
   const canvas = document.createElement('canvas');
-  await drawComposite(canvas, recipe, fr.items, srcFor);
+  await drawComposite(canvas, recipe, fr.items, srcFor, { pixelRatio });
   const key = recipe.items.map((i) => i.fragment_id).join('|').slice(0, 64) + recipe.items.length;
   return { recipe, grid, imgs, canvas, key, paper: canvas.mood?.paper || [235, 232, 226] };
 }

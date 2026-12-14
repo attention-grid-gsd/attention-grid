@@ -191,7 +191,7 @@ Sessions store the settings they ran with, so sessions from before and after the
 | Dwell | milliseconds as measured | divided by the median kept dwell of the image's zone (text or pictures) | reading and looking count the same (section E) |
 | Composite | any fragments | at most a third from text images | composites were mostly newsprint |
 | Maps | a spiral (a disc) | a grid: the t-SNE mosaic, reshuffled into square rings | the mosaic reads better, and stays a grid (section J) |
-| The room | history after every 10 sessions | after every session | the room changes with each visitor |
+| The room | history after every 10 sessions; stages sampled a few moments | stages play every session in order, both in step; gallery after every 5 sessions and now | the room changes with each visitor |
 | Results page | QR code beside the results | a large "See the room, live" button on top; the QR code at the bottom | more width for the pictures |
 | Simulated visitors | one kind of visitor; text read 2× longer | six kinds; text about a third of what is shown, read as long as pictures, as in the real sessions | the room's composite was mostly text |
 
@@ -232,14 +232,16 @@ The visitor can watch it full screen and save it as a GIF (rendered in the brows
 
 **The room, live.** `/all` is the collective page. It opens with two stages built the same way for everyone together. Neither is ever still, and neither goes back to the original map unless the page is reloaded:
 
-- **The room's map** starts as the mosaic and reshuffles into the room's map. From then on it moves from one version of the room to the next: the room after the first session, after a few more, and so on up to now, with the room's most in the corner. Then it starts again from the earliest of those versions, never from the original map. A **revert to original map** button shows the mosaic again and holds it until it is pressed a second time.
-- **The room's composite** starts as the mosaic and is cut straight into the room's composite. After that it goes from composite to composite through the same steps: the old pieces stay while the new ones fly out from among them to their places.
+- **The room's map** starts as the mosaic and reshuffles into the room's map after session 1. Then it moves on one session at a time, in order (after session 2, 3, … up to now), with the room's most in the corner at the end. Then it starts again from session 1, never from the original map. A **revert to original map** button shows the mosaic again and holds it until it is pressed a second time.
+- **The room's composite** starts as the mosaic and is cut straight into the room's composite after session 1. After that it goes from composite to composite through the same sessions: the old pieces stay while the new ones fly out from among them to their places.
 
-Every 20 seconds both stages check for new sessions. When there are some, they move on from where they are, with no jump or reload. The room is recomputed after **every** session (it was every 10).
+The two stages run **in step, on one clock**: at any moment both show the room after the same session, with the same caption ("after session 9 of 36 · Dec 8"). Each session gets 6 seconds, 5 of movement and 1 held, and the newest session is held a little longer. So the map and the composite can be compared directly, and the room can be watched building up session by session.
+
+Every 20 seconds both stages check for new sessions. When one comes in, both go straight to it, then carry on with the round from session 1, with no jump or reload. The room is recomputed after **every** session (it was every 10).
 
 For projecting, each stage has its own full-screen button, and one more button shows **both side by side in one full screen** (Figure 24).
 
-Below the stages the page goes: a short written reading of the room (in two columns), the room's most and composite, then **the room over time**. This is one horizontal strip along a time line, with one card per session: the room's map and composite as they were after that session, each with a download link. The newest card is on the right, and the strip scrolls sideways; it is not a grid. At the end of the page comes the RankNet row (section L), then the bar charts.
+Below the stages the page goes: a short written reading of the room (in two columns), the room's most and composite, then **the room over time**. This is one horizontal strip along a time line, with one card for every 5 sessions and one for now: the room's map and composite as they were then, each with a download link. The newest card is on the right, and the strip scrolls sideways; it is not a grid. At the end of the page comes the RankNet row (section L), then the bar charts.
 
 ![](figures/24_room_live.png)
 
@@ -348,6 +350,6 @@ For each kind with at least 15 appearances, Figure 30 shows the share kept, with
 - **News: health and science first, sports last.** Front pages led by health and science were kept 18 % of the time, against 13 % for news overall; sports were kept least (6 %). The differences are within noise (p = 0.59), and the subjects are CLIP's approximate reading.
 - **Ads: food and clothing first, cosmetics and banks last.** Food (25 %) and body wear (24 %) ads were kept most; cosmetics (12 %), vehicles (13 %) and banks (16 %) least. Also within noise (p = 0.57).
 
-**On the site.** The written readings now name the kinds. For a visitor: "Within each kind of image, what held you: in modern art, expressionism (3 of the 5 you kept) …". For the room: "Within each category, what catches attention most: modern art, minimalism (42 % kept, against 20 % for all modern art) …". Both are updated live, with the same 15-appearance minimum for the room.
+**On the site.** The written readings now name the kinds. For a visitor: "Within each kind of image, what held you: in modern art, expressionism (3 of the 5 you kept) …". For the room: "Within each category, what catches attention most: modern art, minimalism (42 % kept, against 20 % for all modern art) …". Both are updated live, with the same 15-appearance minimum for the room. On `/all`, after the survival and attention-index bars, a bar chart **What we focus on within each category** shows the top five kinds in each category by share kept, next to the category's own rate, from every session in the room.
 
 **Limits.** 24 pilot sessions are not enough to rank kinds with confidence; only the modern-art result passes a test, and that test treats every look as independent. The same analysis reruns on each new `/admin` export.
