@@ -22,22 +22,47 @@
       <strong>My palette</strong>
       <div id="palette"></div>
       <span id="picked" role="status">0 / 12</span>
+      <button id="ai-start">Try RankNet demo</button>
       <button id="compose" disabled>Compose ↗</button>
     </div>
     <dialog id="studio" aria-labelledby="poster-title">
-      <header><button id="back">← Cloud</button><strong id="poster-title">My poster</strong><button id="png">Save PNG ↓</button></header>
+      <header><button id="back">← Cloud</button><strong id="poster-title">My poster</strong><button id="relief">3D relief</button><button id="png">Save PNG ↓</button></header>
       <div class="desk">
-        <div class="paper"><canvas id="poster" width="2000" height="2500"></canvas></div>
+        <div class="paper"><canvas id="poster" width="2000" height="2500"></canvas>
+          <div id="model" hidden></div>
+        </div>
         <aside>
+          <div id="edits">
+          <small id="rank-note"></small>
           <strong>Layers</strong>
           <div id="layers"></div>
           <p id="caption"></p>
-          <label>Size <input type="range" id="scale" min="10" max="150"></label>
-          <label>Rotation <input type="range" id="angle" min="-180" max="180"></label>
+          <details open><summary>Replace image</summary>
+            <select id="method" aria-label="Replacement method"><option value="near">CLIP · Similar</option><option value="far">CLIP · Unexpected</option><option value="rank" disabled>RankNet · Your picks</option></select>
+            <div id="choices"></div>
+          </details>
+          <details open><summary>Transform & crop</summary>
+            <div id="transform"></div>
+            <label>Mask <select id="mask"><option>Rectangle</option><option>Ellipse</option></select></label>
+          </details>
+          <details open><summary>Colour & opacity</summary>
+            <div id="colour"></div>
+            <label>Blend <select id="blend"><option>Normal</option><option>Multiply</option><option>Screen</option><option>Overlay</option></select></label>
+          </details>
           <div><button id="lower">To back</button> <button id="raise">To front</button></div>
           <div><button id="remove">Remove</button> <button id="undo">Undo</button></div>
           <label>Paper <input type="color" id="paper" value="#f6f2e9"></label>
           <small>Drag images to arrange them. The blue outline stays off your 2,000 × 2,500 px print. Save before leaving this page.</small>
+          </div>
+          <div id="print-options" hidden>
+            <strong>Relief · 100 × 125 mm</strong>
+            <p>Drag to orbit. Scroll to zoom. Light areas rise above a flat 2 mm base.</p>
+            <label>Relief depth <output id="depth-label">3 mm</output></label>
+            <input aria-label="Relief depth" id="depth" type="range" min="1" max="6" step="0.5" value="3">
+            <label>Raise dark areas <input type="checkbox" id="invert"></label>
+            <button id="stl" disabled>Download STL ↓</button>
+            <small>Single material · millimetres. Place the flat side on the print bed. Check the slice before printing.</small>
+          </div>
           <small id="notice" role="status"></small>
         </aside>
       </div>

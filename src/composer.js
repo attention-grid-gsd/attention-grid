@@ -1,5 +1,7 @@
 import './composer.css';
-import { tileUrl } from './images.js';
+import { imageUrl, allImagesById, loadMostContext } from './mostView.js';
+import { loadManifest } from './images.js';
+import { drawnTo } from './ranknet.js';
 
 const el = id => document.getElementById(id);
 const dialog = el('studio'), poster = el('poster');
@@ -22,12 +24,11 @@ export function collect(item, draw) {
     return;
   }
   remember();
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = img.onerror = refresh;
-  img.src = tileUrl(item);
+  const img = picture(item);
   const n = layers.length;
-  active = { item, img, x: [50,28,73,27,71,50][n%6], y: [62,32,89,90,30,60][n%6],
+  active = { item, img, width:100, height:100, focusX:50, focusY:50, mask:'Rectangle',
+    opacity:100, hue:0, saturation:100, brightness:100, blend:'Normal',
+    x: [50,28,73,27,71,50][n%6], y: [62,32,89,90,30,60][n%6],
     size: n ? 43 : 63, angle: [0,-9,7,4,-6,12][n%6] };
   layers.push(active);
   refresh();
@@ -41,9 +42,23 @@ function remove(l) {
   refresh();
 }
 
+function picture(item) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = img.onerror = () => { if (layers.some(l => l.img===img)) refresh(); };
+  img.src = imageUrl(item);
+  return img;
+}
+function outline(g,l) {
+  const w=l.size*l.width/100, h=l.size*l.height/100;
+  g.beginPath();
+  if (l.mask==='Ellipse') g.ellipse(0,0,w/2,h/2,0,0,2*Math.PI);
+  else g.rect(-w/2,-h/2,w,h);
+  return [w,h];
+}
 function render(target, editing) {
   const g = target.getContext('2d');
-  g.setTransform(20,0,0,20,0,0);
+  g.setTransform(target.width/100,0,0,target.height/125,0,0);
   g.fillStyle = el('paper').value;
   g.fillRect(0,0,100,125);
   for (const l of layers) {
@@ -51,7 +66,12 @@ function render(target, editing) {
     g.save();
     g.translate(l.x,l.y);
     g.rotate(rad(l.angle));
-    g.drawImage(l.img,-l.size/2,-l.size/2,l.size,l.size);
+    const [w,h] = outline(g,l);
+    g.clip();
+    g.globalAlpha=l.opacity/100;
+    g.globalCompositeOperation=l.blend==='Normal'?'source-over':l.blend.toLowerCase();
+    g.filter='hue-rotate('+l.hue+'deg) saturate('+l.saturation+'%) brightness('+l.brightness+'%)';
+    g.drawImage(l.img,-w/2-(l.size-w)*l.focusX/100,-h/2-(l.size-h)*l.focusY/100,l.size,l.size);
     g.restore();
   }
   if (editing && active) {
@@ -59,7 +79,7 @@ function render(target, editing) {
     g.save();
     g.translate(x,y); g.rotate(rad(angle));
     g.strokeStyle = '#214bff'; g.lineWidth = .45;
-    g.strokeRect(-size/2,-size/2,size,size);
+    outline(g,active); g.stroke();
     g.restore();
   }
 }
@@ -91,14 +111,18 @@ function refresh() {
   }
   redraw?.();
   if (!active) return;
-  el('scale').value = active.size;
-  el('angle').value = active.angle;
+  for (const key of controls) {
+    el(key).value = active[key];
+    if(el(key+'-out')) el(key+'-out').value=active[key]+(key==='angle'||key==='hue'?'°':'%');
+  }
+  suggestions();
   el('caption').textContent = active.item.credit || active.item.id;
   el('undo').disabled = !history.length;
   el('lower').disabled = active === layers[0];
   el('raise').disabled = active === layers.at(-1);
   const failed = layers.some(l => l.img.complete && !l.img.naturalWidth);
   el('png').disabled = layers.some(l => !l.img.naturalWidth);
+  el('relief').disabled = el('png').disabled;
   el('notice').textContent = failed ? 'Image unavailable. Remove it or try again.' : el('png').disabled ? 'Loading images…' : '';
   preview();
 }
@@ -122,12 +146,21 @@ for (const id of ['lower','raise']) el(id).onclick = () => {
   else layers.push(active);
   refresh();
 };
-for (const id of ['scale','angle','paper']) {
+const controls=['mask','blend'];
+for (const [group,defs] of Object.entries({
+  transform:[['size','Size',10,150],['angle','Rotation',-180,180],['width','Crop width',10,100],['height','Crop height',10,100],['focusX','Focus X',0,100],['focusY','Focus Y',0,100]],
+  colour:[['opacity','Opacity',0,100],['hue','Hue',-180,180],['saturation','Saturation',0,200],['brightness','Brightness',20,180]]
+})) for (const [key,label,min,max] of defs) {
+  controls.push(key);
+  el(group).insertAdjacentHTML('beforeend','<label>'+label+'<input aria-label="'+label+'" id="'+key+'" type="range" min="'+min+'" max="'+max+'"><output id="'+key+'-out"></output></label>');
+}
+for (const id of [...controls,'paper']) {
   const input = el(id);
   input.onpointerdown = remember;
-  input.onkeydown = e => { if (e.key.startsWith('Arrow') && !e.repeat) remember(); };
+  input.onkeydown = e => { if (/^(Arrow|Page|Home|End)/.test(e.key) && !e.repeat) remember(); };
   input.oninput = () => {
-    if (id !== 'paper') active[id === 'scale' ? 'size' : 'angle'] = +input.value;
+    if (id !== 'paper') active[id] = input.type==='range' ? +input.value : input.value;
+    if(el(id+'-out')) el(id+'-out').value=input.value+(id==='angle'||id==='hue'?'°':'%');
     preview();
   };
 }
@@ -142,7 +175,8 @@ poster.onpointerdown = e => {
   const hit = [...layers].reverse().find(l => {
     const c = Math.cos(rad(l.angle)), s = Math.sin(rad(l.angle));
     const dx = x-l.x, dy = y-l.y;
-    return Math.max(Math.abs(dx*c+dy*s),Math.abs(dy*c-dx*s)) <= l.size/2;
+    const u=(dx*c+dy*s)*200/l.size/l.width, v=(dy*c-dx*s)*200/l.size/l.height;
+    return l.mask==='Ellipse' ? u*u+v*v<=1 : Math.max(Math.abs(u),Math.abs(v))<=1;
   });
   if (!hit) return;
   active = hit;
@@ -171,3 +205,109 @@ el('png').onclick = () => {
     setTimeout(() => URL.revokeObjectURL(a.href),30000);
   });
 };
+
+let context, ranked=[], revision=0;
+const personal = location.hash.startsWith('#rank=');
+function assets() {
+  return context ||= Promise.all([loadManifest().then(allImagesById),loadMostContext({withFragments:false})]);
+}
+async function suggestions() {
+  const seq=++revision;
+  if (!dialog.open || !active) return;
+  const box=el('choices'), mode=el('method').value;
+  box.textContent='Finding alternatives…';
+  try {
+    const [all,ctx]=await assets();
+    if(seq!==revision) return;
+    const v=ctx?.imageVectors.get(active.item.id);
+    if(!v) throw Error();
+    let choices=ranked;
+    if(mode!=='rank') {
+      const scores=[];
+      for(const [id,vec] of ctx.imageVectors) {
+        if(!all[id] || selected(id)) continue;
+        let dot=0;
+        for(let i=0;i<v.length;i++) dot+=v[i]*vec[i];
+        scores.push({id,dot});
+      }
+      choices=scores.sort((a,b)=>mode==='near'?b.dot-a.dot:a.dot-b.dot).map(x=>all[x.id]);
+    }
+    box.replaceChildren();
+    for(const item of choices.filter(i=>!selected(i.id)).slice(0,4)) {
+      const b=document.createElement('button'), img=new Image();
+      img.src=imageUrl(item); img.alt='';
+      b.title='Replace with '+(item.title || item.creator || item.id);
+      b.setAttribute('aria-label',b.title);
+      b.append(img);
+      b.onclick=()=>{remember();active.item=item;active.img=picture(item);refresh();};
+      box.append(b);
+    }
+    if(!box.childElementCount) box.textContent='No more matches.';
+  } catch { if(seq===revision) box.textContent='No embeddings available. You can still edit manually.'; }
+}
+el('method').onchange=suggestions;
+
+async function startRanked() {
+  const btn=el('ai-start');
+  btn.disabled=true;
+  try {
+    const [all,ctx]=await assets();
+    let ids;
+    if(personal) {
+      ids=JSON.parse(decodeURIComponent(location.hash.slice(6)));
+    } else {
+      const data=await fetch('/demo/visitors.json').then(r=>r.json());
+      const rows=data.v_most_exposures;
+      const items=rows.filter(r=>r.session_key===rows[0].session_key).map(r=>({id:r.image_id,kept:r.attended}));
+      const found=[...ctx.pool].filter(([,pool])=>pool==='found').map(([id])=>id);
+      ids=drawnTo(items,ctx.imageVectors,found,{zoneOf:ctx.zoneOf,n:30,seed:'studio-demo'}).top.map(x=>x.id);
+    }
+    ranked=[...new Set(ids)].filter(id=>ctx.pool.get(id)==='found' && all[id]).map(id=>all[id]);
+    if(!ranked.length) throw Error();
+    el('rank-note').textContent=personal?'Your RankNet picks · editable layout':'Simulated visitor · RankNet demo';
+    el('method').options[2].disabled=false;
+    el('method').options[2].textContent=personal?'RankNet · Your picks':'RankNet · Demo picks';
+    el('method').value='rank';
+    for(const item of ranked.slice(0,6)) {
+      if(!selected(item.id) && layers.length<12) collect(item,redraw);
+    }
+    if(!dialog.open) dialog.showModal();
+    refresh();
+  } catch { el('picked').textContent='RankNet unavailable. Select images manually.'; }
+  finally {btn.disabled=false;}
+}
+el('ai-start').onclick=startRanked;
+if(personal) {
+  el('ai-start').textContent='My RankNet picks';
+  startRanked();
+}
+
+let model;
+function exitModel() {
+  model?.dispose(); model=null;
+  el('model').hidden=el('print-options').hidden=true;
+  poster.hidden=el('edits').hidden=false;
+  el('relief').textContent='3D relief';
+  el('stl').disabled=true;
+  el('notice').textContent='';
+}
+dialog.addEventListener('close',exitModel);
+el('relief').onclick=async()=>{
+  if(model) return exitModel();
+  el('relief').disabled=true;
+  try {
+    const {buildPreview}=await import('./reliefView.js');
+    if(!dialog.open) return;
+    const raster=document.createElement('canvas');
+    raster.width=201;raster.height=251;
+    render(raster,false);
+    el('model').hidden=el('print-options').hidden=false;
+    poster.hidden=el('edits').hidden=true;
+    el('relief').textContent='Edit poster';
+    model=buildPreview(el('model'),raster);
+    el('stl').disabled=false;
+  } catch(e) { exitModel();el('notice').textContent='Relief failed to load. Try again.';console.warn(e); }
+  finally {el('relief').disabled=false;}
+};
+for(const id of ['invert','depth']) el(id).oninput=()=>model?.update();
+el('stl').onclick=()=>model?.download();
