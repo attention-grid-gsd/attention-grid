@@ -32,7 +32,7 @@ async function main() {
   if (!supabase && !isDemo()) { $('#all').innerHTML = '<p>The collective view needs the database (Supabase) to be connected.</p>'; return; }
   const includeTest = isTestRun();
   const [res, images, demo] = await Promise.all([
-    supabase ? supabase.rpc('collective_stats', { p_include_test: includeTest }) : { data: null },
+    supabase ? supabase.rpc('collective_stats', { p_include_test: true }) : { data: null },   // the pilot sessions are the data so far
     loadManifest(),
     demoP,
   ]);

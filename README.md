@@ -2,7 +2,7 @@
 
 *Working title, a play on "Attention Is All You Need" (Vaswani et al., 2017).*
 
-A website and art piece about attention. Visitors see a 3×6 grid of images (historic art, modern art, news, ads). **What they don't attend to fades and is replaced; what they attend to stays, and the longer they look, the longer it lingers.** At the end they get a personal result (QR code → phone), and every session feeds a shared dataset.
+A website and art piece about attention. Visitors see a 2×5 grid of images (historic art, modern art, news, ads). **What they don't attend to fades and is replaced; what they attend to stays, and the longer they look, the longer it lingers.** At the end they get a personal result (QR code → phone), and every session feeds a shared dataset.
 
 Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and decisions are in `PLAN.md` in the Claude project.
 
@@ -13,7 +13,7 @@ Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and
 | `/r/<session-id>` | Personal results (phone-friendly, "save as image") |
 | `/all` | Collective view, with the room's most and composite (add `?test=1` to include test sessions) |
 | `/cloud` | Map of all 1,000 grid images placed by CLIP similarity, with named clusters and the room's attention as an overlay. Linked from the end screen, so it is seen after the experience, not before |
-| `/room` | Demo only, not linked: live projection of the session in another window of the same browser (see "Running the live demo") |
+| `/room` | Opened by "In a room" on `/` (or directly): live projection of the session in another window of the same browser (see "Running the live demo") |
 | `/admin` | Live settings, image catalog sync, CSV export (password-protected) |
 
 Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`, `prompt=` (seconds between "keep going?" questions, 0 = off), `zones=batches|text-left|text-right|off`, `batch=` (images per batch), `textcols=`, `lambda=` (The Most).
@@ -31,14 +31,16 @@ Without the two Supabase variables the site runs in **local mode**: everything w
 ## Running the live demo
 `/room` is a full-screen projection: the room's **collective attention map** (all 1,000 images at their CLIP positions from `/cloud`, brightness = the room's attention index, size = the room's total dwell, with the cluster names), **the forgotten** of every session on the right (each line starts with a 4-character anonymous session code), **the room's numbers** at the bottom (with a tick for the current visitor on each attention-index bar), and **the visitor's grid** small at the bottom left. Every 9 s a **statement** fills the screen ("YOU HAVE LET 34 IMAGES DISAPPEAR."), made only from fixed templates and live numbers.
 
-The visitor in the other window of **the same browser on the same laptop** arrives instantly through the browser (`BroadcastChannel`): the image they look at pulses on the map, joined to their grid cell by a thin line; a lost image flickers once and dims. Other laptops arrive from the database every 5 s (the read-only view `v_most_exposures`, no names). If the database can't be reached, `/room` keeps working with the visitor alone (the header says `LOCAL ONLY`). `/room` is not linked from any page.
+The visitor in the other window of **the same browser on the same laptop** arrives instantly through the browser (`BroadcastChannel`): the image they look at pulses on the map, joined to their grid cell by a thin line; a lost image flickers once and dims. Other laptops arrive from the database every 5 s (the read-only view `v_most_exposures`, no names). If the database can't be reached, `/room` keeps working with the visitor alone (the header says `LOCAL ONLY`). `/` asks first: **On my own** (the grid in one window) or **In a room**, which opens `/room?color=1` in a second window of the same browser and keeps the grid in this one (a browser lets one click open one window). `?mode=single` or `?mode=room` skips the question.
 
-**Before the day:** run `supabase/migrations/20261213_most.sql` once in Supabase → SQL Editor. It creates `v_most_exposures`; without it `/room` (and `/all`, `/cloud`) only shows this laptop plus the simulated visitors.
+**Before the day:** run `supabase/migrations/20261213_most.sql` once in Supabase → SQL Editor. It creates `v_most_exposures`; without it `/room` (and `/all`, `/cloud`) only shows this laptop plus the simulated visitors. Public pages include the pilot sessions (marked as tests) that showed at least 20 images; `?test=1` includes every session.
+
+The quick way: plug in the projector (set to **extend**, not mirror), open `/` in Chrome, choose **In a room**, drag the new window to the projector, click it once and press **F**. Then carry on from step 5. The long way:
 
 1. Plug in the projector and set it to **extend** the display (not mirror).
 2. In Chrome, open the site's `/room` (for example `https://attention-grid.vercel.app/room`, or `http://localhost:5173/room.html` with `npm run dev`). Drag that window to the projector.
 3. Click once on `/room` (this starts the sound: browsers need a click or key press first), then press **F** for full screen. The header should say `NO VISITOR`, `THE ROOM: … SESSIONS · UPDATED … S AGO` and `SOUND: ON`.
-4. Open `/` in a **separate window** (Ctrl+N / Cmd+N, not a tab) of the **same browser**, on the laptop screen, at the same address as step 2 (`localhost` and `vercel.app` don't see each other). **Make this window full-width** (maximised): the grid has fewer columns in a narrow window, and should stay 3×6. Add `?save=0` for a rehearsal that saves nothing.
+4. Open `/` in a **separate window** (Ctrl+N / Cmd+N, not a tab) of the **same browser**, on the laptop screen, at the same address as step 2 (`localhost` and `vercel.app` don't see each other). **Make this window full-width** (maximised): the grid has fewer columns in a narrow window, and should stay 2×5. Add `?save=0` for a rehearsal that saves nothing.
 5. **Click into the `/` window** before the visitor starts. The grid stops counting attention when its window loses focus, so don't press keys on `/room` while a visitor is looking.
 6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. When the session ends, `/room` runs on its own:
    - the end statements (`YOU KEPT 12. YOU LOST 40.`, then the room's);
@@ -99,7 +101,7 @@ No cursor coordinates are stored; positions are fixed, so scanpaths, jump distan
 ### Settings (`/admin`)
 Grid rows/cols, dwell threshold, grace period, linger multiplier (+ min/max), fade duration and style (`opacity`, `blur`, `flip`), fade-in, blank gap (on/off, ms), end-button delay, auto-end (hard cap), "keep going?" interval and time-out, zones (text-heavy images in their own columns) and text-zone width, The Most's λ, category weights. Each session stores the settings it ran with.
 
-**Code defaults (since 2026-12-13):** 3×5 grid, grace 2 s, fade 2 s, a "Keep going?" question every 45 s (no answer within 15 s ends the session; hard cap 5 min), text zone = the left 2 columns, λ = 0.5. Settings saved in `/admin` override code defaults: after deploying, open `/admin`, check rows/cols/grace/fade and **Save**, or the old saved values (3×6, 1 s) stay in effect. New sessions record `n_continues` and `end_reason` = `prompt` (chose "End here") or `prompt_timeout`.
+**Code defaults (since 2026-12-13):** 2×5 grid, grace 2 s, fade 2 s, a "Keep going?" question every 45 s (no answer within 15 s ends the session; hard cap 5 min), text zone = the left 2 columns, λ = 0.5. Settings saved in `/admin` override code defaults, but only if they were saved with the current settings version (`settingsVersion` 2): the old saved values (3×6, 1 s) are ignored apart from the title. Save in `/admin` once to make the stored settings current again. New sessions record `n_continues` and `end_reason` = `prompt` (chose "End here") or `prompt_timeout`.
 
 ## Images
 `public/tiles/manifest.json` is an array of entries like:

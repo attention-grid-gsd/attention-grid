@@ -28,6 +28,7 @@ export const DEFAULTS = {
   categoryWeights: { art_historic: 0.25, art_modern: 0.25, news: 0.25, ads: 0.25, other: 0 },
   inputMode: 'mouse',      // 'mouse' | 'gaze' (webcam eye tracking with a calibration step; falls back to mouse)
   gazeEngine: 'iris',      // 'iris' | 'webgazer' — which eye tracker gaze mode uses (see src/attention/gaze.js)
+  settingsVersion: 2,      // settings saved in /admin before this version (the MVP's 3×6, 1 s grace…) are ignored
 };
 
 // Human-readable descriptions + ranges, used by /admin.
@@ -99,12 +100,30 @@ export function isTestRun(search = location.search) {
 export const DEPLOY_ENV = typeof __DEPLOY_ENV__ === 'undefined' ? 'development' : __DEPLOY_ENV__;
 export const IS_PREVIEW = DEPLOY_ENV === 'preview';
 
+// The settings stored in /admin, as they apply now: settings saved before the current version (the
+// MVP's 3×6 grid and timing) are out of date, so only their title is kept; the defaults apply until
+// someone saves in /admin again.
+export function storedSettings(raw) {
+  if (!raw) return {};
+  if ((raw.settingsVersion || 1) < DEFAULTS.settingsVersion) return raw.title ? { title: raw.title } : {};
+  return raw;
+}
+
+// The pilot sessions (marked as tests) are the data we have so far, so public pages include them,
+// except short ones (a tab closed after a few seconds). ?test=1 pages include every session.
+export const PILOT_MIN_SHOWN = 20;
+export function keepSessions(rows) {
+  const n = new Map();
+  for (const r of rows) if (r.is_test) n.set(r.session_key, (n.get(r.session_key) || 0) + 1);
+  return rows.filter((r) => !r.is_test || n.get(r.session_key) >= PILOT_MIN_SHOWN);
+}
+
 export async function loadSettings(supabase) {
   let live = {};
   if (supabase) {
     try {
       const { data, error } = await supabase.from('config').select('settings').eq('id', 1).maybeSingle();
-      if (!error && data?.settings) live = data.settings;
+      if (!error && data?.settings) live = storedSettings(data.settings);
     } catch (e) { console.warn('config load failed', e); }
   }
   if (IS_PREVIEW) live = live.title ? { title: live.title } : {};

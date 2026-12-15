@@ -1,3 +1,4 @@
+import { keepSessions } from './config.js';
 // "The Most" on the page: loads what it needs, computes, renders. Shared by the end screen, /r and /all.
 // Everything here is optional: if a file is missing the section simply isn't shown.
 import { loadImageEmbeddings, loadFragments, loadFragmentVectors, loadFoundManifest } from './embeddings.js';
@@ -160,13 +161,18 @@ export async function fetchAll(supabase, view, { select = '*', order = [], inclu
   if (supabase) {
     try {
       for (let from = 0; ; from += pageSize) {
-        let q = supabase.from(view).select(select);
-        if (!includeTest) q = q.eq('is_test', false);
+        // pilot (test) sessions are kept unless short: is_test is needed to tell them apart
+        const sel = includeTest || select === '*' || /(^|,)is_test(,|$)/.test(select) ? select : `${select},is_test`;
+        let q = supabase.from(view).select(sel);
         for (const [col, asc] of order) q = q.order(col, { ascending: asc });
         const { data, error } = await q.range(from, from + pageSize - 1);
         if (error) throw error;
         out.push(...data);
         if (data.length < pageSize) break;
+      }
+      if (!includeTest && out.length && 'session_key' in out[0]) {
+        const kept = keepSessions(out);
+        out.length = 0; out.push(...kept);
       }
     } catch (e) {
       // e.g. the migration has not been run yet: carry on with the simulated visitors only

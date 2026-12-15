@@ -23,6 +23,11 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .center { min-height: 100dvh; display: grid; place-items: center; padding: 2rem; }
 .start { width: min(420px, 100%); display: grid; gap: .8rem; }
 .start h1 { font-weight: 600; font-size: 2rem; margin: 0 0 1rem; letter-spacing: -.01em; }
+.choice { display: grid; gap: .3rem; text-align: left; padding: 1em 1.1em; }
+.choice b { font-weight: 600; font-size: 1.1rem; }
+.choice span { color: var(--muted); font-size: .9rem; }
+.choice:hover { background: var(--ink); color: #fff; }
+.choice:hover span { color: #ccc; }
 .start input:not([type]) , .start input[autocomplete] { font: inherit; padding: .6em .7em; border: 1px solid var(--ink); border-radius: 2px; }
 .consent { display: flex; gap: .6rem; align-items: flex-start; font-size: .85rem; color: #444; line-height: 1.4; }
 .consent input { margin-top: .2rem; }

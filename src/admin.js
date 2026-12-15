@@ -2,7 +2,7 @@
 // The password is checked by the database (see supabase/schema.sql), never stored in this code.
 import './style.css';
 import { supabase } from './supabase.js';
-import { DEFAULTS, SETTINGS_SCHEMA, mergeSettings, IS_PREVIEW } from './config.js';
+import { storedSettings, DEFAULTS, SETTINGS_SCHEMA, mergeSettings, IS_PREVIEW } from './config.js';
 import { loadManifest } from './images.js';
 
 const $ = (s) => document.querySelector(s);
@@ -19,7 +19,7 @@ $('#login')?.addEventListener('submit', async (e) => {
   const { data, error } = await supabase.rpc('check_admin', { p_pw: pw });
   if (error || !data) { $('#login-msg').textContent = error ? error.message : 'Wrong password.'; return; }
   const { data: cfg } = await supabase.from('config').select('settings').eq('id', 1).maybeSingle();
-  current = mergeSettings(DEFAULTS, cfg?.settings || {});
+  current = mergeSettings(DEFAULTS, storedSettings(cfg?.settings));
   $('#login').hidden = true;
   $('#panel').hidden = false;
   if (IS_PREVIEW) {

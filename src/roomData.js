@@ -4,7 +4,7 @@
 // BroadcastChannel, under their own session_key, so their rows are never counted twice.
 // If the database can't be reached, everything still works with the live visitor only.
 import { supabase } from './supabase.js';
-import { isTestRun } from './config.js';
+import { isTestRun, keepSessions } from './config.js';
 
 export const POLL_MS = 5000;
 const VIEW = 'v_most_exposures';
@@ -24,7 +24,6 @@ export function createCollective({ subOf, clusterOf, kindOf = () => null, allIds
     const out = [];
     for (let from = 0; ; from += 1000) {
       let q = supabase.from(VIEW).select(SELECT);
-      if (!includeTest) q = q.eq('is_test', false);
       if (since) q = q.gte('started_at', since);
       q = q.order('started_at', { ascending: true }).order('session_key', { ascending: true }).order('image_id', { ascending: true });
       const { data, error } = await q.range(from, from + 999);
@@ -32,7 +31,7 @@ export function createCollective({ subOf, clusterOf, kindOf = () => null, allIds
       out.push(...data);
       if (data.length < 1000) break;
     }
-    return out;
+    return includeTest ? out : keepSessions(out);
   }
 
   // Adds or updates a row; returns what changed ({row, isNew, gained, lostNow}) or null.

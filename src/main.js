@@ -45,7 +45,7 @@ async function init() {
   if (noSave) $('#mode-note').textContent += ' Dry run: nothing is saved.';
 
   if (tooSmall()) { show('screen-mobile'); return; }
-  show('screen-start');
+  chooseMode();
 
   const name = $('#name'), consent = $('#consent'), go = $('#start');
   const check = () => { go.disabled = !(name.value.trim() && consent.checked); };
@@ -54,6 +54,41 @@ async function init() {
   $('#start-form').addEventListener('submit', (e) => { e.preventDefault(); if (!go.disabled) startSession(name.value.trim()); });
   // preload the first images
   images.slice(0, 40).forEach((i) => { new Image().src = tileUrl(i); });
+}
+
+// On my own, or in a room. In a room, /room opens in a second window of this browser (it hears this
+// window through a BroadcastChannel); this window stays the visitor's. A browser lets one click open
+// one window, so the grid stays here. ?mode=single|room skips the question (kept on "start again").
+const ROOM_URL = '/room.html?color=1';
+function setMode(mode) {
+  const u = new URL(location.href);
+  u.searchParams.set('mode', mode);
+  history.replaceState(null, '', u);
+}
+function roomNote() {
+  $('#mode-note').insertAdjacentHTML('afterbegin', 'The room is open in a second window: move it to the projector and press F there for full screen. Keep this window full width. '
+    + `<a href="${ROOM_URL}" target="attention-room">Open the room again</a>. `);
+}
+function chooseMode() {
+  const mode = new URLSearchParams(location.search).get('mode');
+  if (mode === 'single') { show('screen-start'); return; }
+  if (mode === 'room') { show('screen-start'); roomNote(); return; }
+  show('screen-choose');
+  $('#choose-single').onclick = () => { setMode('single'); show('screen-start'); };
+  $('#choose-room').onclick = () => {
+    const w = Math.round(screen.availWidth * 0.8), h = Math.round(screen.availHeight * 0.8);
+    const win = window.open(ROOM_URL, 'attention-room', `popup=yes,width=${w},height=${h}`);
+    if (!win) {
+      $('#choose-note').innerHTML = `This browser blocked the second window. <a href="${ROOM_URL}" target="attention-room">Open the room</a>, then come back to this window.`;
+      $('#choose-room').onclick = () => { setMode('room'); show('screen-start'); roomNote(); };
+      $('#choose-room').querySelector('b').textContent = 'Continue in a room';
+      return;
+    }
+    setMode('room');
+    show('screen-start');
+    roomNote();
+    window.focus();
+  };
 }
 
 async function startSession(displayName) {
