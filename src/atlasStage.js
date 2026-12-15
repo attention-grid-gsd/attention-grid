@@ -17,6 +17,13 @@ const PAD = 0.05;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const lerp = (a, b, t) => a + (b - a) * t;
 const INK = '#161514';
+// Dark: black ground and white type (the /room projection). The finished composite's paper is then left
+// out, so the cut pieces stay on black.
+let DARK = false;
+export function setDark(on = true) { DARK = !!on; }
+let COLOR = false;
+export function setColor(on = true) { COLOR = !!on; }
+
 // A stable pseudo-random number in [0, 1) for a string (so a reshuffle and its GIF are the same each time).
 const hash01 = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
 
@@ -324,8 +331,8 @@ export class Stage {
     const per = layout.atlas.per_row, th = layout.atlas.thumb;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.globalAlpha = 1;
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-    if (f.bg > 0 && f.paper) { g.globalAlpha = f.bg; g.fillStyle = `rgb(${f.paper.join(',')})`; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    g.fillStyle = DARK ? '#000' : '#fff'; g.fillRect(0, 0, W, H);
+    if (!DARK && f.bg > 0 && f.paper) { g.globalAlpha = f.bg; g.fillStyle = `rgb(${f.paper.join(',')})`; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     const S = Math.min(W, H) * 0.92, ox = (W - S) / 2, oy = (H - S) / 2;
     const list = f.list.filter((s) => s.a > 0.01).sort((a, b) => a.z - b.z);
     for (const s of list) {
@@ -340,7 +347,7 @@ export class Stage {
         // source rect: the whole tile (c = 0) → the fragment's crop (c = 1)
         const u = lerp(0, crop[0], s.c), v = lerp(0, crop[1], s.c), cw = lerp(1, crop[2], s.c), ch = lerp(1, crop[3], s.c);
         g.save();
-        try { g.filter = `grayscale(${Math.round(s.c * 100)}%) contrast(${1 + 0.2 * s.c})`; } catch { /* unsupported */ }
+        if (!COLOR) try { g.filter = `grayscale(${Math.round(s.c * 100)}%) contrast(${1 + 0.2 * s.c})`; } catch { /* unsupported */ }
         // keep the crop inside the image; what falls outside stays paper
         const su = Math.max(0, u), sv = Math.max(0, v), eu = Math.min(1, u + cw), ev = Math.min(1, v + ch);
         if (eu > su && ev > sv) g.drawImage(img, su * iw, sv * ih, (eu - su) * iw, (ev - sv) * ih, x + ((su - u) / cw) * w, y + ((sv - v) / ch) * h, ((eu - su) / cw) * w, ((ev - sv) / ch) * h);
@@ -349,8 +356,9 @@ export class Stage {
         const img = s.ref, k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
         const sw = w / k, sh = h / k;
         g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
-        g.globalAlpha = Math.min(1, s.a); g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
+        g.globalAlpha = Math.min(1, s.a); g.strokeStyle = DARK ? '#fff' : INK; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
       } else if (s.kind === 'canvas') {
+        if (DARK) continue;
         g.drawImage(s.ref, ox, oy, S, S);
       }
     }
@@ -358,7 +366,7 @@ export class Stage {
     g.globalAlpha = 1;
     const fs = Math.max(11, Math.round(S * 0.018));
     g.font = `${fs}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
-    g.fillStyle = INK;
+    g.fillStyle = DARK ? '#fff' : INK;
     if (this.title) g.fillText(this.title.toUpperCase(), ox, oy - fs * 0.6 > fs ? oy - fs * 0.6 : fs * 1.4);
     if (f.caption) { g.globalAlpha = 0.25 + 0.75 * (f.capA ?? 1); g.fillText(f.caption, ox, Math.min(H - fs * 0.6, oy + S + fs * 1.4)); }
     g.globalAlpha = 1;

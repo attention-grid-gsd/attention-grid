@@ -89,7 +89,16 @@ function versionOf(recipe) { return recipe?.fragments_version || null; }
 
 // Renders the three blocks. `labels` lets /all say "The room's most".
 // most: {most_image_id, most_runnerups, most_made_of, most_composite, mode}
-export function renderMost(el, most, imagesById, { labels = {}, showRunnerups = false } = {}) {
+// "Build your own": the poster composer on /cloud (composer.js), starting from what the visitor kept
+// (the composite's own images first), with RankNet suggestions trained on their session.
+export function buildHref(split, most) {
+  const kept = [...new Set([...(most?.most_composite?.images || []), ...(split?.kept || []).map((k) => k.id)])].slice(0, 12);
+  if (!kept.length) return null;
+  const letGo = [...new Set(split?.letGo || [])].slice(0, 60);
+  return '/cloud.html#build=' + encodeURIComponent(JSON.stringify({ k: kept, l: letGo }));
+}
+
+export function renderMost(el, most, imagesById, { labels = {}, showRunnerups = false, build = null } = {}) {
   if (!most?.most_image_id) { el.hidden = true; return null; }
   el.hidden = false;
   const L = {
@@ -127,6 +136,7 @@ export function renderMost(el, most, imagesById, { labels = {}, showRunnerups = 
         <p class="muted small">${esc(L.compositeNote)}</p>
         <figure class="most-composite"><div class="composite-slot"></div>
           <figcaption>made from ${comp.n_fragments} fragment${comp.n_fragments === 1 ? '' : 's'} of ${nImg} image${nImg === 1 ? '' : 's'}</figcaption></figure>
+        ${build ? `<p class="build-own"><a class="button" href="${esc(build)}" target="_blank" rel="noopener">Build your own →</a> <span class="muted small">Make a poster or a sculpture from what you kept, in a new tab.</span></p>` : ''}
         <details class="credits small"><summary>Fragment credits</summary><ul>${fragCredits.map((i) => `<li>${esc(credit(i))}</li>`).join('')}</ul></details>
       </section>` : ''}
     </div>

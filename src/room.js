@@ -22,6 +22,7 @@ import { createCollective, POLL_MS } from './roomData.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { imageLabel } from './imageLabel.js';
 import { md5 } from './md5.js';
+import { barStats, CATS, CAT_NAME } from './roomBars.js';
 import { youStatements, roomStatements, withinStatements, pickStatement, lossEvent, endEvents, LOSS_STEPS } from './roomStatements.js';
 
 const CHANNEL = 'attention-room';
@@ -37,6 +38,9 @@ const WARP_TAU = 2600;                         // ms: how slowly points move in 
 const PULSE_MS = 800;
 const params = new URLSearchParams(location.search);
 const ST_EVERY = Math.max(4, Number(params.get('every')) || 9) * 1000;
+// ?color=1: the page stays black and white, but the images and composites keep their colours.
+const COLOR = params.get('color') === '1';
+if (COLOR) document.documentElement.classList.add('color');
 const ST_IN = 300, ST_HOLD = 3000, ST_OUT = 600, ST_GAP = 4000, ST_REPEAT = 60000;
 const RESULTS_MS = 20000;                      // the results, before the room's animation takes over
 const MOST_WAIT_MS = 15000;                    // how long to wait for the visitor's most after the end
@@ -55,7 +59,7 @@ const S = {
   live: false, everLive: false, paused: false, rows: 3, cols: 6, inputMode: null,
   sk: null, code: '····', saving: true, startedIso: null, dwellThr: 300, exposures: [],
   clock: { ts: 0, at: performance.now() },     // the grid's session clock (ms), as of room time `at`
-  slots: [], c: fresh(), keptIds: new Set(), seenIds: new Set(),
+  slots: [], c: fresh(), keptIds: new Set(), lostIds: new Set(), seenIds: new Set(),
   showThumbs: true, warp: false,
   end: { on: false, mix: 0, summary: null },
   most: null, mostImg: null, mostComp: null, mostCaption: '', roomComp: null, roomCompBusy: false,
@@ -108,7 +112,7 @@ function onMessage(m) {
       S.sk = null; S.code = '····'; S.startedIso = new Date().toISOString(); S.exposures = [];
       S.dwellThr = m.dwell_threshold_ms || 300;
       S.slots = []; ensureSlots(S.rows * S.cols);
-      S.c = fresh(m.ts || 0); S.keptIds = new Set(); S.seenIds = new Set(); dim.clear();
+      S.c = fresh(m.ts || 0); S.keptIds = new Set(); S.lostIds = new Set(); S.seenIds = new Set(); dim.clear();
       S.most = S.mostImg = S.mostComp = null; S.mostCaption = '';
       S.end = { on: false, mix: S.end.mix, summary: null };
       tick(m.ts); stopAllTones(); layoutAll();
@@ -176,6 +180,7 @@ function onMessage(m) {
       mine(id, m.total_dwell_ms || 0, !!m.kept);
       if (!m.kept) {
         S.c.lost++;
+        S.lostIds.add(id);
         if (!(m.total_dwell_ms > 0)) { S.c.lostUnseen++; kindCount(m.subcategory, id, (t) => { t.zero++; }); }
         dim.set(id, Math.min(3, (dim.get(id) || 0) + 1));
         pulses.push({ id, at: now, k: bright ? 1 : 0, kind: 'flicker' });
@@ -198,7 +203,8 @@ function onMessage(m) {
       for (const [id, a] of per) mine(id, a.dwell, a.kept);
       const kept = [...per].filter(([, a]) => a.kept).map(([id]) => id);
       kept.forEach((id) => S.keptIds.add(id));
-      S.end.summary = { durationMs: m.ts, seen: ex.length || S.c.seen, kept, lost: S.c.lost };
+      const lostIds = [...new Set(ex.filter((e) => !e.kept && e.outcome === 'faded').map((e) => e.image_id))].filter((id) => !per.get(id)?.kept);
+      S.end.summary = { durationMs: m.ts, seen: ex.length || S.c.seen, kept, lost: S.c.lost, lostIds };
       S.exposures = ex;
       endEvents({ kept: kept.length, lost: S.c.lost }, roomFacts()).forEach(stEvent);
       setPhase('ending');
@@ -408,6 +414,7 @@ function grey(source, size, { square = true, w: ow, h: oh } = {}) {
     c.width = ow || sw; c.height = oh || sh;
     x.drawImage(source, 0, 0, c.width, c.height);
   }
+  if (COLOR) return c;
   try {
     const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
     for (let i = 0; i < p.length; i += 4) {
@@ -630,10 +637,12 @@ function layoutAll() {
   if (!W) return;
   const m = 40 * u, top = m + 64 * u, barH = 150 * u, barY = H - m - barH;
   const colW = Math.round(W * 0.29), colX = W - m - colW;
-  const rx0 = m, rx1 = colX - 40 * u, ry0 = top, ry1 = barY - 28 * u;
-  const side = Math.min(rx1 - rx0, ry1 - ry0) * 0.95;
-  const cell = Math.round(34 * u), gap = Math.round(4 * u);
+  // the visitor's grid, large, on the left; the map in the space between it and the list
+  const gap = Math.round(6 * u);
+  const cell = Math.floor(Math.min(64 * u, (W * 0.21 - (S.cols - 1) * gap) / S.cols, (barY - top - 120 * u - (S.rows - 1) * gap) / S.rows));
   const iw = S.cols * cell + (S.cols - 1) * gap, ih = S.rows * cell + (S.rows - 1) * gap;
+  const rx0 = m + iw + 48 * u, rx1 = colX - 40 * u, ry0 = top, ry1 = barY - 28 * u;
+  const side = Math.min(rx1 - rx0, ry1 - ry0) * 0.95;
   L = {
     m, top, barH, barY, colW, colX,
     mapX: rx0 + (rx1 - rx0 - side) / 2, mapY: ry0 + (ry1 - ry0 - side) / 2, side,
@@ -697,8 +706,14 @@ function drawLive(now, dt, alpha) {
   const flags = [!A.ctx ? 'SOUND: PRESS ANY KEY' : A.muted ? 'SOUND: MUTED' : 'SOUND: ON', S.warp ? 'WARP' : null, ST.on ? null : 'STATEMENTS OFF'].filter(Boolean).join(' · ');
   text(flags, W - m, m + 48 * u, { size: 10, align: 'right', track: 0.16, alpha: 0.4 });
   hair(m, m + 56 * u, W - m, m + 56 * u, 0.25);
-  text('F FULLSCREEN   M MUTE   I IMAGES   W WARP   S STATEMENTS   R RESET   E END', W - m, H - 14 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.3 });
+  drawKeys();
   fadeAll = 1;
+}
+
+// The keys, small, bottom right of every screen, for whoever runs the projection.
+const KEYS = 'F FULL SCREEN · M MUTE · I IMAGES · W WARP · S STATEMENTS · R RESET · E RESULTS · L ROOM ANIMATION';
+function drawKeys() {
+  text(KEYS, W - 40 * u, H - 16 * u, { size: 10, align: 'right', track: 0.14, alpha: 0.45 });
 }
 
 function roomStatus() {
@@ -804,9 +819,9 @@ function drawInset(now, dt) {
   const label = S.everLive
     ? `YOU · ${S.code}${S.live ? '' : ' · ENDED'}`
     : 'YOU · NO VISITOR';
-  text(label, ix, iy - 40 * u, { size: 10, weight: 500, track: 0.18, alpha: 0.9 });
+  text(label, ix, iy - 46 * u, { size: 12, weight: 500, track: 0.18, alpha: 0.9 });
   if (S.everLive) {
-    text(`${clockText(sNow - S.c.t0)}   SEEN ${S.c.seen}  KEPT ${S.c.kept}  LOST ${S.c.lost}`, ix, iy - 24 * u, { size: 9, track: 0.08, alpha: 0.6 });
+    text(`${clockText(sNow - S.c.t0)}   SEEN ${S.c.seen}  KEPT ${S.c.kept}  LOST ${S.c.lost}`, ix, iy - 26 * u, { size: 11, track: 0.08, alpha: 0.65 });
   }
   g.globalAlpha = fadeAll * 0.85; g.fillStyle = '#000';
   g.fillRect(ix - 6 * u, iy - 6 * u, iw + 12 * u, L.ih + 12 * u);
@@ -825,7 +840,7 @@ function drawInset(now, dt) {
       if (img) { g.globalAlpha = fadeAll * 0.9 * (1 - p); g.drawImage(img, x + 1, y + 1, cell - 2, cell - 2); }
       if (s.fill > 0) { g.globalAlpha = fadeAll * s.fill; g.fillStyle = '#fff'; g.fillRect(x, y, cell, cell); }
       if (s.state === 'attended' && s.attendTs != null) {
-        text(String(Math.floor(Math.max(0, sNow - s.attendTs))), x + cell / 2, y + cell / 2, { size: 9, weight: 500, color: '#000', align: 'center', base: 'middle' });
+        text(String(Math.floor(Math.max(0, sNow - s.attendTs))), x + cell / 2, y + cell / 2, { size: Math.max(9, cell / u * 0.22), weight: 500, color: '#000', align: 'center', base: 'middle' });
       }
       if (s.state === 'fading') { g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(x, y + cell - 2, cell * (1 - p), 2); }
     }
@@ -937,6 +952,7 @@ function setPhase(name) {
   if (name === 'results') openEnd(!S.live);
   $('#pers').hidden = name !== 'personal';
   document.querySelector('#room-stage .pair').hidden = name !== 'roomloop';
+  stageEl.classList.toggle('loop', name === 'roomloop');
   if (name === 'personal') startPersonal();
   if (name === 'roomloop') startRoomLoop();
   if (name === 'roomloop' || name === 'live') ST.nextAt = Math.min(ST.nextAt, now + 3000);
@@ -962,6 +978,7 @@ async function startPersonal() {
   el.innerHTML = '';
   try {
     const [AS, { MV, all }, M] = await Promise.all([import('./atlasStage.js'), mostTools(), import('./most.js')]);
+    AS.setDark(true); AS.setColor(COLOR);
     const sp = M.splitSession(S.exposures, S.dwellThr);
     const stage = await AS.personalStage(el, {
       kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most: S.most,
@@ -986,10 +1003,10 @@ function stopPersonal() {
 // The room's animation (as on /all), fed from this page's rows: started once, kept running hidden.
 function startRoomLoop() {
   if (PH.roomP || !C) return;
-  PH.roomP = import('./roomLive.js').then((RL) => RL.roomLive($('#st-map'), $('#st-cut'), {
+  PH.roomP = Promise.all([import('./roomLive.js'), import('./atlasStage.js')]).then(([RL, AS]) => (AS.setDark(true), AS.setColor(COLOR), RL.roomLive($('#st-map'), $('#st-cut'), {
     supabase: null, images: Object.values(images), includeTest: false, intervalS: 10,
     rowsSource: async () => C.rows().map((r) => ({ ...r, started_at: r.started_at || S.startedIso || new Date().toISOString() })),
-  })).catch((e) => console.warn('room: room animation', e));
+  }))).then((h) => { PH.room = h || null; }).catch((e) => console.warn('room: room animation', e));
 }
 
 // Under the animations: a black page with a line saying what is playing.
@@ -1001,13 +1018,122 @@ function drawAnimFrame(now, alpha) {
     ? `/ YOU · ${S.code} · WHAT YOU KEPT, RESHUFFLED, AND CUT INTO YOUR COMPOSITE`
     : `/ THE ROOM · ${num(C ? C.aggregates().sessions : 0)} SESSIONS · MAP AND COMPOSITE, SESSION BY SESSION`;
   text(what, m + 190 * u, m + 14 * u, { size: 13, alpha: 0.55, track: 0.2 });
-  if (PH.name === 'roomloop') text(S.everLive && !S.live ? 'WAITING FOR THE NEXT VISITOR' : '', W - m, H - 18 * u, { size: 10, align: 'right', track: 0.2, alpha: 0.5 });
+  if (PH.name === 'roomloop' && S.everLive && !S.live) text('WAITING FOR THE NEXT VISITOR', m, H - 16 * u, { size: 10, track: 0.2, alpha: 0.5 });
+  if (PH.name === 'roomloop') drawBars(now);
+  drawKeys();
   fadeAll = 1;
+}
+
+// Under the room's animation: bar graphs for the sessions shown so far, moving on with each session.
+// Left: survival and attention index per category. Then, per category, its five best-kept kinds.
+const BARS = { key: null, stats: null, disp: new Map(), last: 0 };
+function barsTarget() {
+  const cur = PH.room?.now?.();
+  if (!cur) return BARS.stats;
+  if (cur.key !== BARS.key) {
+    BARS.key = cur.key;
+    BARS.stats = { ...barStats(cur.rows(), { subOf: (id) => images[id]?.subcategory, kindOf: (id) => kinds[id] }), n: cur.n, total: cur.total };
+  }
+  return BARS.stats;
+}
+// Displayed values ease toward their targets: bars grow and shrink, rows slide when the order changes.
+function ease(key, target, k) {
+  let d = BARS.disp.get(key);
+  if (!d) { d = { ...target, a: 0 }; BARS.disp.set(key, d); }
+  for (const f in target) d[f] += (target[f] - d[f]) * k;
+  d.a += (1 - d.a) * k; d.seen = BARS.frame;
+  return d;
+}
+function bar(x, y, w, frac, alpha) {
+  const h = Math.max(2, 4 * u);
+  g.globalAlpha = 0.14 * alpha * fadeAll; g.fillStyle = '#fff'; g.fillRect(x, y, w, h);
+  g.globalAlpha = 0.92 * alpha * fadeAll; g.fillRect(x, y, Math.max(0, Math.min(1, frac)) * w, h);
+}
+function drawBars(now) {
+  const st = barsTarget();
+  if (!st || !st.shown) return;
+  const dt = Math.min(100, now - (BARS.last || now)); BARS.last = now;
+  const k = Math.min(1, dt / 220);
+  BARS.frame = (BARS.frame || 0) + 1;
+  const m = 40 * u, y0 = H - 290 * u, rh = 22 * u;
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  hair(m, y0 - 26 * u, W - m, y0 - 26 * u, 0.25);
+  text(`THE ROOM AFTER ${num(st.n)} OF ${num(st.total)} SESSIONS · ${num(st.shown)} APPEARANCES`, m, y0 - 36 * u, { size: 10, track: 0.2, alpha: 0.55 });
+
+  // left column: survival, then attention index, per category
+  const cw0 = 400 * u, bx = m + 118 * u, bw = cw0 - 118 * u - 58 * u;
+  const maxS = Math.max(...CATS.map((c) => st.cats[c].survival), 0.01);
+  const maxI = Math.max(1.2, ...CATS.map((c) => st.cats[c].index));
+  text('SURVIVAL · SHARE OF APPEARANCES WITH A GLANCE', m, y0, { size: 9, track: 0.16, alpha: 0.55 });
+  CATS.forEach((c, i) => {
+    const d = ease(`s|${c}`, { v: st.cats[c].survival }, k), y = y0 + 22 * u + i * rh;
+    text(CAT_NAME[c].toUpperCase(), m, y, { size: 10, track: 0.1, alpha: 0.85 });
+    bar(bx, y - 5 * u, bw, d.v / maxS, 1);
+    text(pct(d.v), m + cw0, y, { size: 11, weight: 500, align: 'right' });
+  });
+  const yi = y0 + 22 * u + 4 * rh + 18 * u;
+  text('ATTENTION INDEX · 1.0 = ITS FAIR SHARE', m, yi, { size: 9, track: 0.16, alpha: 0.55 });
+  hair(bx + bw / maxI, yi + 8 * u, bx + bw / maxI, yi + 14 * u + 4 * rh - 10 * u, 0.45, [2, 3]);
+  CATS.forEach((c, i) => {
+    const d = ease(`i|${c}`, { v: st.cats[c].index }, k), y = yi + 22 * u + i * rh;
+    text(CAT_NAME[c].toUpperCase(), m, y, { size: 10, track: 0.1, alpha: 0.85 });
+    bar(bx, y - 5 * u, bw, d.v / maxI, 1);
+    text(d.v.toFixed(2), m + cw0, y, { size: 11, weight: 500, align: 'right' });
+  });
+
+  // then one column per category: its kinds, best kept first
+  const gap = 44 * u, x1 = m + cw0 + 64 * u, cw = (W - m - x1 - gap * 3) / 4, kh = 42 * u;
+  CATS.forEach((c, ci) => {
+    const x = x1 + ci * (cw + gap), C0 = st.cats[c];
+    text(CAT_NAME[c].toUpperCase(), x, y0, { size: 10, weight: 500, track: 0.16 });
+    font(10); spacing(0.16);
+    const hw = g.measureText(CAT_NAME[c].toUpperCase()).width; spacing(0);
+    text(`· ${pct(C0.survival)} KEPT`, x + hw + 8 * u, y0, { size: 10, track: 0.16, alpha: 0.55 });
+    if (!C0.kinds.length) { text('not enough yet', x, y0 + 30 * u, { size: 11, alpha: 0.4 }); return; }
+    const maxK = Math.max(...C0.kinds.map((t) => t.survival), 0.01);
+    C0.kinds.forEach((t, i) => {
+      const d = ease(`k|${c}|${t.kind}`, { v: t.survival, y: i }, k);
+      const y = y0 + 28 * u + d.y * kh;
+      font(11);
+      const lab = fit(`${t.kind} (${num(t.n)})`, cw - 52 * u);
+      text(lab, x, y, { size: 11, alpha: 0.9 * d.a });
+      text(pct(d.v), x + cw, y, { size: 11, weight: 500, align: 'right', alpha: d.a });
+      bar(x, y + 9 * u, cw, d.v / maxK, d.a);
+    });
+  });
+  // rows that dropped out of a top five: forget them (they fade in again if they come back)
+  for (const [key, d] of BARS.disp) if (d.seen !== BARS.frame) BARS.disp.delete(key);
+}
+
+// A block of square thumbnails, as large as fits in w × h, with a label and a count.
+function tiles(ids, x0, y0, w, h, { label, empty, a, dashed }) {
+  text(label, x0, y0, { size: 10, track: 0.2, alpha: 0.55 });
+  text(num(ids.length), x0 + w, y0, { size: 10, align: 'right', alpha: 0.55 });
+  if (!ids.length) { text(empty, x0, y0 + 34 * u, { size: 12, alpha: 0.7 }); return; }
+  const gp = 6 * u;
+  let side = Math.min(h, 180 * u);
+  while (side > 14 * u) {
+    const perRow = Math.max(1, Math.floor((w + gp) / (side + gp)));
+    if (Math.ceil(ids.length / perRow) * (side + gp) - gp <= h) break;
+    side -= 2 * u;
+  }
+  const perRow = Math.max(1, Math.floor((w + gp) / (side + gp)));
+  ids.forEach((id, i) => {
+    const x = x0 + (i % perRow) * (side + gp), y = y0 + 16 * u + Math.floor(i / perRow) * (side + gp);
+    if (y + side > H) return;
+    const img = images[id];
+    const c = img ? thumb(tileUrl(img)) : null;
+    if (c) { g.globalAlpha = fadeAll * a; g.drawImage(c, x, y, side, side); }
+    g.globalAlpha = fadeAll * 0.5; g.strokeStyle = '#fff'; g.lineWidth = 1;
+    g.setLineDash(dashed ? [3, 3] : []);
+    g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, side - 1, side - 1);
+    g.setLineDash([]);
+  });
 }
 
 // auto: the session ended (summary already set). By hand (E): the session so far.
 function openEnd(auto) {
-  if (!auto && (S.live || !S.end.summary)) S.end.summary = { durationMs: sessionNow() - S.c.t0, seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost };
+  if (!auto && (S.live || !S.end.summary)) S.end.summary = { durationMs: sessionNow() - S.c.t0, seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost, lostIds: [...S.lostIds].filter((id) => !S.keptIds.has(id)) };
   S.end.on = true;
   S.roomComp = null;
   loadRoomMost();
@@ -1063,29 +1189,14 @@ function drawEnd(now, alpha) {
     });
     ky += side + 70 * u;
   }
-  text('KEPT', rx, ky, { size: 10, track: 0.2, alpha: 0.55 });
-  text(num(keptN), rx + rw, ky, { size: 10, align: 'right', alpha: 0.55 });
-  const avail = H - m - ky - 24 * u;
-  if (!keptN) text('nothing was kept: everything faded.', rx, ky + 34 * u, { size: 12, alpha: 0.7 });
-  else {
-    const gp = 8 * u;
-    let side = Math.min(avail, 200 * u);
-    while (side > 20 * u) {
-      const perRow = Math.max(1, Math.floor((rw + gp) / (side + gp)));
-      if (Math.ceil(keptN / perRow) * (side + gp) - gp <= avail) break;
-      side -= 4 * u;
-    }
-    const perRow = Math.max(1, Math.floor((rw + gp) / (side + gp)));
-    sm.kept.forEach((id, i) => {
-      const x = rx + (i % perRow) * (side + gp), y = ky + 16 * u + Math.floor(i / perRow) * (side + gp);
-      if (y + side > H) return;
-      const img = images[id];
-      const c = img ? thumb(tileUrl(img)) : null;
-      if (c) { g.globalAlpha = alpha; g.drawImage(c, x, y, side, side); }
-      g.globalAlpha = alpha * 0.5; g.strokeStyle = '#fff'; g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, side - 1, side - 1);
-    });
-  }
-  text('E BACK TO THE MAP', W - m, H - 14 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.3 });
+  // what they kept (bright, solid outline) beside what they lost (faded, dashed outline)
+  const lostIds = sm.lostIds || [];
+  const avail = H - m - ky - 40 * u, gapK = 40 * u;
+  const share = keptN + lostIds.length ? Math.min(0.62, Math.max(0.3, keptN / (keptN + lostIds.length))) : 0.5;
+  const kw = (rw - gapK) * share, lw2 = rw - gapK - kw;
+  tiles(sm.kept, rx, ky, kw, avail, { label: 'KEPT', empty: 'nothing was kept: everything faded.', a: 1, dashed: false });
+  tiles(lostIds, rx + kw + gapK, ky, lw2, avail, { label: 'LOST', empty: 'nothing was lost.', a: 0.38, dashed: true });
+  drawKeys();
   fadeAll = 1;
 }
 
@@ -1106,7 +1217,7 @@ addEventListener('keydown', (e) => {
     case 'i': S.showThumbs = !S.showThumbs; break;
     case 'w': S.warp = !S.warp; break;
     case 's': ST.on = !ST.on; if (!ST.on) { ST.events.length = 0; } break;
-    case 'r': S.c = fresh(sessionNow()); S.keptIds = new Set(); dim.clear(); S.slots.forEach((s) => { s.kept = false; }); break;
+    case 'r': S.c = fresh(sessionNow()); S.keptIds = new Set(); S.lostIds = new Set(); dim.clear(); S.slots.forEach((s) => { s.kept = false; }); break;
     case 'e': setPhase(PH.name === 'results' ? (S.live ? 'live' : 'roomloop') : 'results'); break;
     case 'l': setPhase(PH.name === 'roomloop' ? (S.live ? 'live' : 'results') : 'roomloop'); break;
     default: return;

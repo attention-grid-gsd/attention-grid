@@ -208,7 +208,10 @@ el('png').onclick = () => {
 };
 
 let context, ranked=[], revision=0;
-const personal = location.hash.startsWith('#rank=');
+// '#build=' (from "Build your own" next to a visitor's composite): {k: kept ids, l: let-go ids}. The poster
+// starts from the images they kept; RankNet, trained on their session, suggests found images to swap in.
+const build = (() => { try { return location.hash.startsWith('#build=') ? JSON.parse(decodeURIComponent(location.hash.slice(7))) : null; } catch { return null; } })();
+const personal = location.hash.startsWith('#rank=') || !!build;
 function assets() {
   return context ||= Promise.all([loadManifest().then(allImagesById),loadMostContext({withFragments:false})]);
 }
@@ -254,22 +257,26 @@ async function startRanked() {
   try {
     const [all,ctx]=await assets();
     let ids;
-    if(personal) {
+    const found=[...ctx.pool].filter(([,pool])=>pool==='found').map(([id])=>id);
+    if(build) {
+      const items=[...(build.k||[]).map(id=>({id,kept:true})),...(build.l||[]).map(id=>({id,kept:false}))];
+      ids=drawnTo(items,ctx.imageVectors,found,{zoneOf:ctx.zoneOf,n:30,seed:'build'})?.top.map(x=>x.id)||[];
+    } else if(personal) {
       ids=JSON.parse(decodeURIComponent(location.hash.slice(6)));
     } else {
       const data=await fetch('/demo/visitors.json').then(r=>r.json());
       const rows=data.v_most_exposures;
       const items=rows.filter(r=>r.session_key===rows[0].session_key).map(r=>({id:r.image_id,kept:r.attended}));
-      const found=[...ctx.pool].filter(([,pool])=>pool==='found').map(([id])=>id);
       ids=drawnTo(items,ctx.imageVectors,found,{zoneOf:ctx.zoneOf,n:30,seed:'studio-demo'}).top.map(x=>x.id);
     }
     ranked=[...new Set(ids)].filter(id=>ctx.pool.get(id)==='found' && all[id]).map(id=>all[id]);
-    if(!ranked.length) throw Error();
-    el('rank-note').textContent=personal?'Your RankNet picks · editable layout':'Simulated visitor · RankNet demo';
+    const keptItems=build?(build.k||[]).map(id=>all[id]).filter(Boolean):[];
+    if(!ranked.length && !keptItems.length) throw Error();
+    el('rank-note').textContent=build?'What you kept · RankNet suggests swaps':personal?'Your RankNet picks · editable layout':'Simulated visitor · RankNet demo';
     el('method').options[2].disabled=false;
     el('method').options[2].textContent=personal?'RankNet · Your picks':'RankNet · Demo picks';
     el('method').value='rank';
-    for(const item of ranked.slice(0,6)) {
+    for(const item of (keptItems.length?keptItems:ranked).slice(0,6)) {
       if(!selected(item.id) && layers.length<12) collect(item,redraw);
     }
     if(!dialog.open) dialog.showModal();
@@ -279,7 +286,7 @@ async function startRanked() {
 }
 el('ai-start').onclick=startRanked;
 if(personal) {
-  el('ai-start').textContent='My RankNet picks';
+  el('ai-start').textContent=build?'My kept images':'My RankNet picks';
   startRanked();
 }
 

@@ -98,7 +98,7 @@ export async function roomLive(mapEl, cutEl, {
     return s;
   }
 
-  let lastSig = null, busy = false, first = true;
+  let lastSig = null, busy = false, first = true, lastRows = [], lastOrder = null;
   const update = async () => {
     if (busy) return;
     busy = true;
@@ -109,6 +109,7 @@ export async function roomLive(mapEl, cutEl, {
       const sig = `${rows.length}:${n}`;
       if (sig === lastSig || !n) return;
       lastSig = sig;
+      lastRows = rows; lastOrder = order;
       if (textEl) import('./summaryText.js').then((T) => T.roomSummary(textEl, rows, images)).catch(() => {});
 
       // Every session, in order, both stages in step. The first time: from the original map, then the
@@ -213,4 +214,14 @@ export async function roomLive(mapEl, cutEl, {
 
   await update();
   setInterval(update, intervalS * 1000);
+  // Which session both stages are showing now, and the rows of the sessions up to it (for /room's bars).
+  return {
+    now() {
+      if (!lastOrder || first) return null;
+      const n = cutSteps[cutStage.indexNow()] ?? 0;
+      if (!n) return null;
+      const keys = new Set(lastOrder.list.slice(0, n).map(([k]) => k));
+      return { n, total: lastOrder.list.length, key: `${lastRows.length}:${n}`, rows: () => lastRows.filter((r) => keys.has(r.session_key)) };
+    },
+  };
 }

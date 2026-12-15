@@ -43,11 +43,15 @@ The visitor in the other window of **the same browser on the same laptop** arriv
 6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. When the session ends, `/room` runs on its own:
    - the end statements (`YOU KEPT 12. YOU LOST 40.`, then the room's);
    - **the visitor's animation, full screen** (about 15 s): all 1,000 images reshuffled around what they kept, their most, then cut into their composite;
-   - **their results for 20 s**: kept images, totals, attention index, their most and composite, and the room's composite;
-   - **the room's animation**: its map and composite side by side, session by session (as on `/all`), with statements, until the next visitor starts.
+   - **their results for 20 s**: totals, attention index, their most and composite, the room's composite, and what they kept beside what they lost;
+   - **the room's animation**: its map and composite side by side, session by session (as on `/all`), with statements, until the next visitor starts. Underneath, bar graphs for the sessions shown so far move on with each session: survival and attention index per category, and each category's five best-kept kinds.
 7. For the next visitor, just start a new session on `/`; `/room` goes back to the live map by itself.
 
-Keys on `/room`: **F** full screen · **M** mute · **I** images or plain squares · **W** warp (attention slowly pulls looked-at images to the centre and pushes the never-looked-at out; **W** again eases back) · **S** statements on/off · **R** reset the visitor's counters · **E** results on/off · **L** the room's animation on/off.
+Keys on `/room`: **F** full screen · **M** mute · **I** images or plain squares · **W** warp (attention slowly pulls looked-at images to the centre and pushes the never-looked-at out; **W** again eases back) · **S** statements on/off · **R** reset the visitor's counters · **E** results on/off · **L** the room's animation on/off. The keys are also listed, small, at the bottom right of `/room`.
+
+`/room?color=1`: the page stays black and white, but the images and composites keep their colours.
+
+On the visitor's results page (`/` after the end, and `/r.html`), **Build your own →** next to the composite opens the poster studio on `/cloud` with the images they kept, and RankNet suggestions trained on what they kept and let go.
 
 Statements come from fixed templates filled with live numbers, about the visitor (`YOU`, after 30 s of session) and the room (`THE ROOM`, from 3 sessions), including what kind of image we look at or ignore within each category (from `public/cloud/kinds.json`: news by topic, ads by product, historic art by medium, modern art by style), e.g. `WE LOOK AT NEWS ABOUT DISASTER 2.1× LONGER THAN AT OTHER NEWS.` or `WE IGNORE ADS FOR TRAVEL: 78% LEFT WITHOUT A GLANCE.`
 Address options: `?test=1` includes test sessions, `?every=12` changes the statement interval (seconds), `?demo=0` leaves out the simulated visitors (by default they are included, as on `/all`).

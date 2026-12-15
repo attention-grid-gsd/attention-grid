@@ -259,3 +259,8 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 /* /all: within each category */
 .within h4 { margin: 1rem 0 .2rem; font-size: .9rem; }
 .within .bars.cluster .bar-row { grid-template-columns: 230px 1fr 48px; }
+
+/* "Build your own" next to a visitor's composite (opens the poster composer on /cloud) */
+.build-own { margin: .6rem 0 0; display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; }
+.build-own a.button { display: inline-block; padding: .45rem .9rem; background: #161514; color: #fff; text-decoration: none; border: 1px solid #161514; }
+.build-own a.button:hover { background: #fff; color: #161514; }

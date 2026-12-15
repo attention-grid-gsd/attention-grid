@@ -222,7 +222,9 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
       if (!most) return;
       roomEmit('most', { most });   // for /room (demo projection)
       const all = await M.allImagesById(images);
-      mostView = M.renderMost($('#most'), most, all);
+      const { splitSession: split0 } = await import('./most.js');
+      const build = M.buildHref(split0(grid.exposures, settings?.dwellThresholdMs ?? 300), most);
+      mostView = M.renderMost($('#most'), most, all, { build });
       await logger.saveMost(most);
 
       // The animated map: reshuffled by what was kept, then cut into the composite (loops; GIF; full screen).

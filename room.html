@@ -17,11 +17,15 @@
     #room-stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; z-index: 2;
       opacity: 0; pointer-events: none; transition: opacity .3s linear; }
     #room-stage figure { margin: 0; filter: grayscale(1) contrast(1.15); }
+    .color #room-stage figure { filter: none; }   /* ?color=1 */
     #room-stage figure[hidden] { display: none; }
     #room-stage .stage-box canvas { display: block; }
     #room-stage #pers .stage-box canvas { width: min(86vh, 90vw); height: min(86vh, 90vw); }
     #room-stage .pair .stage-box canvas { width: min(45vw, 80vh); height: min(45vw, 80vh); }
     #room-stage .pair { display: flex; gap: 3vw; }
+    /* the room's animation: up and a little smaller, so its bar graphs fit underneath (drawn on #room) */
+    #room-stage.loop { align-items: flex-start; padding-top: 7vh; }
+    #room-stage.loop .pair .stage-box canvas { width: min(40vw, 60vh); height: min(40vw, 60vh); }
     #room-stage .stage-tools, #room-stage .stage-exit { display: none; }
   </style>
 </head>
