@@ -7,8 +7,13 @@
 //                                            ▼
 //                                         linger (multiplier × total dwell) ──▶ fading
 //
+// Live feed: every step below is also published for the projection page /room (broadcast.js);
+// publishing never changes what the grid does.
+//
 // Every visible "opacity" value (0..1) is driven per animation frame from the session clock,
 // so pausing the clock freezes everything.
+
+import { emit, describe, setSnapshot } from './broadcast.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -69,6 +74,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
       total_dwell_ms: 0, n_visits: 0, n_rescues: 0, first_attended_ms: null, attended: false,
     };
     stats.seen++;
+    emit('shown', { slot: tile.slot, ts: now(), ...describe(image, tileUrl) });
     if (hoveredSlot === tile.slot) startVisit(tile);
   }
 
@@ -76,6 +82,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
     if (!tile.image || tile.visitStart !== null) return;
     if (tile.state === 'fading') tile.exp.n_rescues++;
     tile.visitStart = now();
+    emit('attend_start', { slot: tile.slot, ts: tile.visitStart, image_id: tile.image.id, subcategory: tile.image.subcategory, rescue: tile.state === 'fading' });
     tile.exp.n_visits++;
     if (tile.state !== 'entering') tile.state = 'attended';
     else tile.attendAfterEnter = true;
@@ -92,6 +99,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
       e.first_attended_ms = tile.visitStart + Math.max(0, S.dwellThresholdMs - before);
     }
     e.attended = e.total_dwell_ms >= S.dwellThresholdMs;
+    emit('attend_end', { slot: tile.slot, ts: t, dur, total_dwell_ms: e.total_dwell_ms, kept: e.attended, image_id: e.image_id, subcategory: e.subcategory });
     if (dur > 0) {
       const ev = { exposure_id: e.id, image_id: e.image_id, slot: tile.slot, t_start: tile.visitStart, t_end: t };
       events.push(ev);
@@ -129,7 +137,9 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
   }
 
   function goneThenRefill(tile) {
+    const e = tile.exp, image = tile.image;
     finish(tile, 'faded');
+    if (e) emit('gone', { slot: tile.slot, ts: now(), total_dwell_ms: e.total_dwell_ms, kept: e.attended, ...describe(image, tileUrl) });
     tile.imgEl.removeAttribute('src');
     tile.state = 'empty';
     tile.opacity = 0;
@@ -173,7 +183,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
             break;
           case 'unseen':
           case 'linger':
-            if (t >= tile.deadline) tile.state = 'fading';
+            if (t >= tile.deadline) { tile.state = 'fading'; emit('fade_start', { slot: tile.slot, ts: t, fade_ms: S.fadeMs }); }
             break;
           case 'fading':
             tile.opacity -= dt / S.fadeMs;
@@ -220,22 +230,37 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
       running = true;
       last = now();
       tiles.forEach((tile) => { tile.state = 'empty'; tile.deadline = Math.random() * 600; });
+      emit('session_start', { ts: now(), rows, cols, fade_ms: S.fadeMs, dwell_threshold_ms: S.dwellThresholdMs });
+      setSnapshot(() => ({
+        ts: now(), rows, cols, fade_ms: S.fadeMs, dwell_threshold_ms: S.dwellThresholdMs, paused: !!clock.paused,
+        seen: stats.seen, lost: stats.lost,
+        exposures: exposures.concat(tiles.filter((t) => t.exp).map((t) => t.exp))
+          .map((e) => ({ image_id: e.image_id, subcategory: e.subcategory, total_dwell_ms: e.total_dwell_ms, kept: e.attended, outcome: e.outcome || null })),
+        tiles: tiles.map((t) => ({ slot: t.slot, state: t.state, attended_since: t.visitStart, ...describe(t.image, tileUrl) })),
+      }));
       attention.start(el, handlers);
       raf = requestAnimationFrame(step);
     },
     pause() {
       attention.release?.();
       clock.pause();
+      emit('pause', { ts: now() });
     },
     resume() {
       clock.resume();
       last = now();
+      emit('resume', { ts: now() });
     },
     stop() {
       attention.stop();
       running = false;
       cancelAnimationFrame(raf);
       for (const tile of tiles) if (tile.exp) finish(tile, 'session_end');
+      setSnapshot(null);
+      emit('session_end', {
+        ts: now(), seen: stats.seen, lost: stats.lost,
+        exposures: exposures.map((e) => ({ image_id: e.image_id, subcategory: e.subcategory, total_dwell_ms: e.total_dwell_ms, kept: e.attended })),
+      });
     },
     exposures, events, stats,
     // live view for the stats overlay

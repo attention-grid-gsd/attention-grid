@@ -12,6 +12,7 @@ export default defineConfig({
         all: resolve(__dirname, 'all.html'),
         admin: resolve(__dirname, 'admin.html'),
         cloud: resolve(__dirname, 'cloud.html'),
+        room: resolve(__dirname, 'room.html'),   // demo projection; not linked anywhere
       },
     },
   },

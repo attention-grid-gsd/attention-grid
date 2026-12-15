@@ -13,6 +13,7 @@ Harvard class project (Quantitative Aesthetics / AI & Design). The full plan and
 | `/r/<session-id>` | Personal results (phone-friendly, "save as image") |
 | `/all` | Collective view, with the room's most and composite (add `?test=1` to include test sessions) |
 | `/cloud` | Map of all 1,000 grid images placed by CLIP similarity, with named clusters and the room's attention as an overlay. Linked from the end screen, so it is seen after the experience, not before |
+| `/room` | Demo only, not linked: live projection of the session in another window of the same browser (see "Running the live demo") |
 | `/admin` | Live settings, image catalog sync, CSV export (password-protected) |
 
 Useful URL parameters on `/`: `test=1` (marks the session as a test), `fade=`, `grace=`, `linger=`, `gap=` (0 = off), `rows=`, `cols=`, `dwell=`, `style=opacity|blur|flip`, `endafter=`, `autoend=`, `input=mouse|gaze`, `engine=webgazer|iris`, `prompt=` (seconds between "keep going?" questions, 0 = off), `zones=batches|text-left|text-right|off`, `batch=` (images per batch), `textcols=`, `lambda=` (The Most).
@@ -26,6 +27,20 @@ cp .env.example .env.local   # fill in Supabase URL + publishable/anon key (opti
 npm run dev                  # http://localhost:5173  (results page in dev: /r.html?id=<id>)
 ```
 Without the two Supabase variables the site runs in **local mode**: everything works, nothing is saved, no QR code.
+
+## Running the live demo
+`/room` is a projection of the session happening in another window of **the same browser on the same laptop**: the grid as outlines and black-and-white images, the attended tile in white with a live millisecond counter, the forgotten images scrolling on the right, the attention index at the bottom, and sound. The two windows talk through the browser (`BroadcastChannel`), with no server and no delay. `/room` is not linked from any page.
+
+1. Plug in the projector and set it to **extend** the display (not mirror).
+2. In Chrome, open the site's `/room` (for example `https://attention-grid.vercel.app/room`, or `http://localhost:5173/room.html` with `npm run dev`). Drag that window to the projector.
+3. Click once on `/room` (this starts the sound: browsers need a click or key press first), then press **F** for full screen. The header should say `WAITING FOR A SESSION` and `SOUND: ON`.
+4. Open `/` in a **separate window** (Ctrl+N / Cmd+N, not a tab) of the **same browser**, on the laptop screen. Same address as step 2 (both must be on the same site; `localhost` and `vercel.app` don't see each other). Add `?save=0` for a rehearsal that saves nothing.
+5. **Click into the `/` window** before the visitor starts. The grid stops counting attention when its window loses focus, so don't press keys on `/room` while a visitor is looking (the keys work on whichever window is focused).
+6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. `/room` follows it live. When the session ends, `/room` fades to the summary (kept images, totals, attention index, and the visitor's most and composite once they are computed, a few seconds later).
+7. For the next visitor, just start a new session on `/`; `/room` resets itself.
+
+Keys on `/room`: **F** full screen · **M** mute · **I** images on/off · **R** reset the counters · **E** end view on/off.
+If `/room` is opened mid-session it catches up with the board and the counts (the forgotten list starts from then). Names are never sent to `/room`.
 
 ## Deploy
 Vercel (framework: Vite) with env vars `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Database: run `supabase/schema.sql` in the Supabase SQL editor, then `select public.set_admin_password('…');`. Step by step: `SETUP.md`.

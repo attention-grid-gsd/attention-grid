@@ -5,6 +5,7 @@ import { loadSettings, isTestRun } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { createClock } from './clock.js';
 import { createGrid } from './grid.js';
+import { emit as roomEmit } from './broadcast.js';
 import { createRandomSampler } from './sampler.js';
 import { createMouseSource } from './attention/mouse.js';
 import { createLogger } from './logger.js';
@@ -93,6 +94,7 @@ async function startSession(displayName) {
 
   clock.start();
   grid.start();
+  roomEmit('meta', { input_mode: inputMode, title: settings.title || null });   // for /room (demo projection)
 
   // ----- header controls -----
   const endBtn = $('#end'), statsBtn = $('#stats-btn'), overlay = $('#stats');
@@ -217,6 +219,7 @@ async function showEnd({ sessionId, displayName, grid, durationMs, logger }) {
       const M = await import('./mostView.js');
       const most = await M.computeSessionMost({ sessionId, exposures: grid.exposures, settings });
       if (!most) return;
+      roomEmit('most', { most });   // for /room (demo projection)
       const all = await M.allImagesById(images);
       mostView = M.renderMost($('#most'), most, all);
       await logger.saveMost(most);
