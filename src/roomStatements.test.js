@@ -78,3 +78,18 @@ test('md5 matches node', () => {
     assert.equal(md5(s), createHash('md5').update(s).digest('hex'));
   }
 });
+
+import { withinStatements, kindPhrase } from './roomStatements.js';
+test('within-category statements', () => {
+  const kinds = {
+    news: { disaster: { shown: 20, dwell: 40000, zero: 4 }, sports: { shown: 20, dwell: 8000, zero: 15 }, politics: { shown: 20, dwell: 10000, zero: 8 } },
+    ads: { food: { shown: 12, dwell: 3000, zero: 5 }, travel: { shown: 5, dwell: 0, zero: 5 } },
+  };
+  const s = Object.fromEntries(withinStatements(kinds).map((x) => [x.id, x.text]));
+  assert.equal(s['room-look-news'], 'WE LOOK AT NEWS ABOUT DISASTER 4.4× LONGER THAN AT OTHER NEWS.');
+  assert.equal(s['room-ignore-news'], 'WE IGNORE NEWS ABOUT SPORTS: 75% LEFT WITHOUT A GLANCE.');
+  assert.ok(!s['room-look-ads']);   // travel has under 10 appearances, so food has no "rest" to compare with
+  const y = Object.fromEntries(withinStatements(kinds, { who: 'YOU', minN: 3 }).map((x) => [x.id, x.text]));
+  assert.equal(y['you-ignore-ads'], 'YOU NEVER LOOKED AT 5 OF THE ADS FOR TRAVEL.');
+  assert.equal(kindPhrase('art_historic', 'print'), 'historic prints');
+});

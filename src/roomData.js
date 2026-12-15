@@ -11,7 +11,7 @@ const VIEW = 'v_most_exposures';
 const SELECT = 'session_key,started_at,is_test,image_id,total_dwell_ms,attended';
 const RECENT_MS = 4 * 3600 * 1000;   // polls re-read sessions started up to 4 h before the newest one
 
-export function createCollective({ subOf, clusterOf, allIds, nClusters }) {
+export function createCollective({ subOf, clusterOf, kindOf = () => null, allIds, nClusters }) {
   const includeTest = isTestRun();
   const rows = new Map();               // `${session_key}|${image_id}` → row
   let status = supabase ? 'loading' : 'local';
@@ -92,6 +92,7 @@ export function createCollective({ subOf, clusterOf, allIds, nClusters }) {
   function aggregates() {
     if (agg) return agg;
     const perImage = new Map(), sessions = new Set(), subs = {}, clusters = Array.from({ length: nClusters }, () => ({ dwell: 0, shown: 0 }));
+    const kinds = {};   // sub → kind → {shown, dwell, zero}
     let seen = 0, kept = 0, lost = 0, D = 0;
     for (const r of rows.values()) {
       sessions.add(r.session_key);
@@ -102,6 +103,8 @@ export function createCollective({ subOf, clusterOf, allIds, nClusters }) {
       perImage.set(r.image_id, a);
       const s = subOf(r.image_id);
       if (s) { const x = (subs[s] ||= { dwell: 0, shown: 0 }); x.dwell += r.total_dwell_ms; x.shown++; }
+      const kd = s && kindOf(r.image_id);
+      if (kd) { const t = ((kinds[s] ||= {})[kd] ||= { shown: 0, dwell: 0, zero: 0 }); t.shown++; t.dwell += r.total_dwell_ms; if (!(r.total_dwell_ms > 0)) t.zero++; }
       const c = clusterOf(r.image_id);
       if (c != null && clusters[c]) { clusters[c].dwell += r.total_dwell_ms; clusters[c].shown++; }
     }
@@ -113,7 +116,7 @@ export function createCollective({ subOf, clusterOf, allIds, nClusters }) {
     const clusterIdx = clusters.map((c) => (c.shown >= 5 ? idx(c.dwell, c.shown) : null));
     let neverLooked = 0;
     for (const id of allIds) if (!(perImage.get(id)?.dwell > 0)) neverLooked++;
-    agg = { perImage, maxDwell, sessions: sessions.size, seen, kept, lost, totalDwell: D, index, share, clusterIdx, neverLooked, avgMs: seen ? D / seen : 0 };
+    agg = { kinds, perImage, maxDwell, sessions: sessions.size, seen, kept, lost, totalDwell: D, index, share, clusterIdx, neverLooked, avgMs: seen ? D / seen : 0 };
     return agg;
   }
 

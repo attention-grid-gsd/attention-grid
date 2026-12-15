@@ -259,7 +259,7 @@ export function createGrid({ el, settings, sampler, attention, clock, tileUrl, o
       setSnapshot(null);
       emit('session_end', {
         ts: now(), seen: stats.seen, lost: stats.lost,
-        exposures: exposures.map((e) => ({ image_id: e.image_id, subcategory: e.subcategory, total_dwell_ms: e.total_dwell_ms, kept: e.attended })),
+        exposures: exposures.map((e) => ({ image_id: e.image_id, subcategory: e.subcategory, total_dwell_ms: e.total_dwell_ms, kept: e.attended, outcome: e.outcome })),
       });
     },
     exposures, events, stats,

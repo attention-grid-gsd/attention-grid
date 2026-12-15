@@ -11,14 +11,18 @@
 // sessions arrive by polling the read-only view v_most_exposures every 5 s (roomData.js). If the
 // database can't be reached the page carries on with the live visitor only.
 //
-// Keys: F fullscreen · M mute · I images · W warp · S statements · R reset · E end view.
+// After a session: the visitor's own animation full screen (their map reshuffled, their most, cut into
+// their composite), then their results for 20 s, then the room's map and composite side by side
+// (atlasStage.js / roomLive.js, as on /all) with statements, until the next visitor starts.
+//
+// Keys: F fullscreen · M mute · I images · W warp · S statements · R reset · E results · L room animation.
 // Nothing here writes anywhere, and nothing here can affect the grid.
 
 import { createCollective, POLL_MS } from './roomData.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { imageLabel } from './imageLabel.js';
 import { md5 } from './md5.js';
-import { youStatements, roomStatements, pickStatement, lossEvent, endEvents, LOSS_STEPS } from './roomStatements.js';
+import { youStatements, roomStatements, withinStatements, pickStatement, lossEvent, endEvents, LOSS_STEPS } from './roomStatements.js';
 
 const CHANNEL = 'attention-room';
 const FONT = '"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace';
@@ -34,17 +38,22 @@ const PULSE_MS = 800;
 const params = new URLSearchParams(location.search);
 const ST_EVERY = Math.max(4, Number(params.get('every')) || 9) * 1000;
 const ST_IN = 300, ST_HOLD = 3000, ST_OUT = 600, ST_GAP = 4000, ST_REPEAT = 60000;
+const RESULTS_MS = 20000;                      // the results, before the room's animation takes over
+const MOST_WAIT_MS = 15000;                    // how long to wait for the visitor's most after the end
 
 const cv = document.getElementById('room');
-const g = cv.getContext('2d');
+const top = document.getElementById('room-top');
+const stageEl = document.getElementById('room-stage');
+const gMain = cv.getContext('2d'), gTop = top.getContext('2d');
+let g = gMain;
 let W = 0, H = 0, DPR = 1, u = 1, L = null;
 
 // ---------------------------------------------------------------- state: the visitor (live)
 
-const fresh = (t0 = 0) => ({ t0, seen: 0, kept: 0, lost: 0, lostUnseen: 0, shownBy: {}, dwellBy: {}, lastLook: {}, longest: null, steps: new Set() });
+const fresh = (t0 = 0) => ({ t0, seen: 0, kept: 0, lost: 0, lostUnseen: 0, shownBy: {}, dwellBy: {}, lastLook: {}, longest: null, steps: new Set(), kinds: {} });
 const S = {
   live: false, everLive: false, paused: false, rows: 3, cols: 6, inputMode: null,
-  sk: null, code: '····', saving: true,
+  sk: null, code: '····', saving: true, startedIso: null, dwellThr: 300, exposures: [],
   clock: { ts: 0, at: performance.now() },     // the grid's session clock (ms), as of room time `at`
   slots: [], c: fresh(), keptIds: new Set(), seenIds: new Set(),
   showThumbs: true, warp: false,
@@ -63,6 +72,13 @@ const codeOf = (sk) => (!sk ? '····' : /^[0-9a-f]{4}/.test(sk) ? sk.slice(0,
 let images = {};                 // manifest by id
 let layout = null, items = [], itemById = new Map(), greyAtlas = null;
 let C = null;                    // createCollective(...)
+let kinds = {};                  // image id → kind (news topic, ad product, historic medium, modern style)
+function kindCount(sub, id, f) {
+  const k = kinds[id];
+  if (!sub || !k) return;
+  const t = ((S.c.kinds[sub] ||= {})[k] ||= { shown: 0, dwell: 0, zero: 0 });
+  f(t);
+}
 let order = [], orderAgg = null; // draw order (small first), recomputed when the data changes
 const forgotten = [];            // {code, wall, sub, title, dwell, text}
 const listed = new Set();        // `${session_key}|${image_id}` already in the forgotten list
@@ -89,12 +105,14 @@ function onMessage(m) {
     case 'session_start':
       S.live = true; S.everLive = true; S.paused = false;
       S.rows = m.rows || 3; S.cols = m.cols || 6; S.inputMode = null;
-      S.sk = null; S.code = '····';
+      S.sk = null; S.code = '····'; S.startedIso = new Date().toISOString(); S.exposures = [];
+      S.dwellThr = m.dwell_threshold_ms || 300;
       S.slots = []; ensureSlots(S.rows * S.cols);
       S.c = fresh(m.ts || 0); S.keptIds = new Set(); S.seenIds = new Set(); dim.clear();
       S.most = S.mostImg = S.mostComp = null; S.mostCaption = '';
       S.end = { on: false, mix: S.end.mix, summary: null };
       tick(m.ts); stopAllTones(); layoutAll();
+      setPhase('live');
       break;
     case 'meta':
       S.inputMode = m.input_mode || null; S.saving = m.saving !== false;
@@ -107,6 +125,7 @@ function onMessage(m) {
       const s = Object.assign(S.slots[m.slot], emptySlot(), { state: 'shown', image_id: m.image_id, title: img ? imageLabel(img) : (m.title || ''), sub: m.subcategory || '', src: m.src });
       S.seenIds.add(m.image_id);
       S.c.seen++; S.c.shownBy[s.sub] = (S.c.shownBy[s.sub] || 0) + 1;
+      kindCount(s.sub, m.image_id, (t) => { t.shown++; });
       if (s.src) thumb(s.src);
       break;
     }
@@ -127,6 +146,7 @@ function onMessage(m) {
       const sub = s.sub || m.subcategory;
       S.c.dwellBy[sub] = (S.c.dwellBy[sub] || 0) + (m.dur || 0);
       S.c.lastLook[sub] = m.ts;
+      kindCount(sub, m.image_id, (t) => { t.dwell += m.dur || 0; });
       s.dwell = m.total_dwell_ms ?? s.dwell; s.attendTs = null;
       if (s.state === 'attended') s.state = 'shown';
       s.tau = Math.max(180, s.tau);
@@ -156,7 +176,7 @@ function onMessage(m) {
       mine(id, m.total_dwell_ms || 0, !!m.kept);
       if (!m.kept) {
         S.c.lost++;
-        if (!(m.total_dwell_ms > 0)) S.c.lostUnseen++;
+        if (!(m.total_dwell_ms > 0)) { S.c.lostUnseen++; kindCount(m.subcategory, id, (t) => { t.zero++; }); }
         dim.set(id, Math.min(3, (dim.get(id) || 0) + 1));
         pulses.push({ id, at: now, k: bright ? 1 : 0, kind: 'flicker' });
         addForgotten({ session_key: S.sk || 'live', image_id: id, total_dwell_ms: m.total_dwell_ms || 0 }, Date.now(), true);
@@ -179,8 +199,9 @@ function onMessage(m) {
       const kept = [...per].filter(([, a]) => a.kept).map(([id]) => id);
       kept.forEach((id) => S.keptIds.add(id));
       S.end.summary = { durationMs: m.ts, seen: ex.length || S.c.seen, kept, lost: S.c.lost };
+      S.exposures = ex;
       endEvents({ kept: kept.length, lost: S.c.lost }, roomFacts()).forEach(stEvent);
-      openEnd(true);
+      setPhase('ending');
       break;
     }
     case 'most': S.most = m.most || null; if (S.most) loadMost(S.most); break;
@@ -192,7 +213,7 @@ function onMessage(m) {
 // with ?save=0); they share the visitor's session_key, so nothing is counted twice.
 function mine(imageId, dwell, kept) {
   if (!C || !imageId) return;
-  C.upsert({ session_key: S.sk || 'live', image_id: imageId, total_dwell_ms: dwell, attended: kept, started_at: null });
+  C.upsert({ session_key: S.sk || 'live', image_id: imageId, total_dwell_ms: dwell, attended: kept, started_at: S.startedIso });
 }
 
 // A /room opened mid-session asks the grid for the board as it is now.
@@ -307,12 +328,18 @@ function stShow(s, now) {
 function stUpdate(now) {
   if (ST.cur && now - ST.start > ST_IN + ST_HOLD + ST_OUT) ST.cur = null;
   if (ST.cur || !ST.on || now - ST.lastStart < ST_GAP) return;
+  if (PH.name === 'personal' || PH.name === 'results') return;   // the visitor's own animation and results stay clear
   if (ST.events.length) { stShow(ST.events.shift(), now); return; }
   if (now < ST.nextAt) return;
   let s = null;
   try {
     const room = roomFacts();
-    s = pickStatement({ you: youStatements(youFacts(), room), room: roomStatements(room), lastWho: ST.lastWho, lastShown: ST.lastShown, now, repeatMs: ST_REPEAT });
+    const yf = youFacts();
+    const youList = youStatements(yf, room);
+    if (yf.active && yf.elapsedMs >= 30000) youList.push(...withinStatements(S.c.kinds, { who: 'YOU', minN: 3 }));
+    const roomList = roomStatements(room);
+    if (room && room.sessions >= 3) roomList.push(...withinStatements(C.aggregates().kinds, { who: 'THE ROOM', minN: 10 }));
+    s = pickStatement({ you: youList, room: roomList, lastWho: ST.lastWho, lastShown: ST.lastShown, now, repeatMs: ST_REPEAT });
   } catch (e) { console.warn('room: statement', e); }
   if (s) stShow(s, now); else ST.nextAt = now + 2000;
 }
@@ -595,6 +622,7 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  top.width = cv.width; top.height = cv.height;
   u = Math.min(W / 1920, H / 1080);
   layoutAll();
 }
@@ -629,11 +657,19 @@ function frame(now) {
     const target = S.end.on ? 1 : 0;
     S.end.mix += (target - S.end.mix) * Math.min(1, dt / (END_FADE_MS / 4));
     if (Math.abs(S.end.mix - target) < 0.002) S.end.mix = target;
-    const sa = stAlpha(now), behind = 1 - 0.7 * sa;   // the map dims to 30 % under a statement
-    if (S.end.mix < 1) drawLive(now, dt, (1 - S.end.mix) * behind);
+    phaseStep(now);
+    const sa = stAlpha(now), behind = 1 - 0.7 * sa;   // everything dims to 30 % under a statement
+    const anim = PH.name === 'personal' || PH.name === 'roomloop';
+    PH.mix += ((anim ? 1 : 0) - PH.mix) * Math.min(1, dt / 250);
+    stageEl.style.opacity = String(PH.mix * behind);
+    if (PH.mix > 0.01) drawAnimFrame(now, PH.mix * behind);
+    if (S.end.mix < 1 && PH.mix < 0.99) drawLive(now, dt, (1 - S.end.mix) * (1 - PH.mix) * behind);
     else stepWarp(dt);
     if (S.end.mix > 0) drawEnd(now, S.end.mix * behind);
-    drawStatement(now, sa);
+    gTop.setTransform(DPR, 0, 0, DPR, 0, 0);
+    gTop.clearRect(0, 0, W, H);
+    g = gTop;
+    try { drawStatement(now, sa); } finally { g = gMain; }
   } catch (e) { console.warn('room: frame', e); }
   requestAnimationFrame(frame);
 }
@@ -885,6 +921,90 @@ function drawBar() {
 
 // ---------------------------------------------------------------- end view
 
+// ---------------------------------------------------------------- phases after a session
+// live → (session ends) ending: the end statements, waiting for the visitor's most → personal: their
+// animation, full screen → results (20 s) → roomloop: the room's map and composite, side by side,
+// with statements, until the next visitor starts (→ live).
+
+const PH = { name: 'live', since: performance.now(), mix: 0, pers: null, persEnd: 0, roomP: null };
+const $ = (s) => document.querySelector(s);
+
+function setPhase(name) {
+  const now = performance.now();
+  if (PH.name === 'personal' && name !== 'personal') stopPersonal();
+  PH.name = name; PH.since = now;
+  S.end.on = name === 'results';
+  if (name === 'results') openEnd(!S.live);
+  $('#pers').hidden = name !== 'personal';
+  document.querySelector('#room-stage .pair').hidden = name !== 'roomloop';
+  if (name === 'personal') startPersonal();
+  if (name === 'roomloop') startRoomLoop();
+  if (name === 'roomloop' || name === 'live') ST.nextAt = Math.min(ST.nextAt, now + 3000);
+}
+
+function phaseStep(now) {
+  const t = now - PH.since;
+  if (PH.name === 'ending') {
+    const statementsDone = !ST.cur && !ST.events.length && t > 1500;
+    if (S.most && statementsDone) setPhase('personal');
+    else if (t > MOST_WAIT_MS && statementsDone) setPhase('results');
+  } else if (PH.name === 'personal') {
+    if (PH.persEnd && now > PH.persEnd) setPhase('results');
+    else if (!PH.persEnd && t > 8000) setPhase('results');   // the animation could not start
+  } else if (PH.name === 'results' && !S.live && t > RESULTS_MS) {
+    setPhase('roomloop');
+  }
+}
+
+async function startPersonal() {
+  PH.persEnd = 0;
+  const el = $('#pers');
+  el.innerHTML = '';
+  try {
+    const [AS, { MV, all }, M] = await Promise.all([import('./atlasStage.js'), mostTools(), import('./most.js')]);
+    const sp = M.splitSession(S.exposures, S.dwellThr);
+    const stage = await AS.personalStage(el, {
+      kept: sp.kept, letGo: sp.letGo, shown: [...sp.shown], most: S.most,
+      srcFor: (id) => MV.imageUrl(all[id] || { file: '' }), title: `You · ${S.code}`,
+    });
+    if (PH.name !== 'personal') { stage?.stop(); return; }
+    if (!stage) { setPhase('results'); return; }
+    PH.pers = stage;
+    // once through: map, reshuffle, most, cut, composite (not the way back to the map)
+    PH.persEnd = performance.now() + Math.max(4, stage.duration() - 1.6) * 1000;
+  } catch (e) {
+    console.warn('room: personal animation', e);
+    if (PH.name === 'personal') setPhase('results');
+  }
+}
+function stopPersonal() {
+  try { PH.pers?.stop(); } catch { /* ignore */ }
+  PH.pers = null;
+  $('#pers').innerHTML = '';
+}
+
+// The room's animation (as on /all), fed from this page's rows: started once, kept running hidden.
+function startRoomLoop() {
+  if (PH.roomP || !C) return;
+  PH.roomP = import('./roomLive.js').then((RL) => RL.roomLive($('#st-map'), $('#st-cut'), {
+    supabase: null, images: Object.values(images), includeTest: false, intervalS: 10,
+    rowsSource: async () => C.rows().map((r) => ({ ...r, started_at: r.started_at || S.startedIso || new Date().toISOString() })),
+  })).catch((e) => console.warn('room: room animation', e));
+}
+
+// Under the animations: a black page with a line saying what is playing.
+function drawAnimFrame(now, alpha) {
+  fadeAll = alpha;
+  const m = 40 * u;
+  text('ATTENTION GRID', m, m + 14 * u, { size: 13, weight: 500, track: 0.2 });
+  const what = PH.name === 'personal'
+    ? `/ YOU · ${S.code} · WHAT YOU KEPT, RESHUFFLED, AND CUT INTO YOUR COMPOSITE`
+    : `/ THE ROOM · ${num(C ? C.aggregates().sessions : 0)} SESSIONS · MAP AND COMPOSITE, SESSION BY SESSION`;
+  text(what, m + 190 * u, m + 14 * u, { size: 13, alpha: 0.55, track: 0.2 });
+  if (PH.name === 'roomloop') text(S.everLive && !S.live ? 'WAITING FOR THE NEXT VISITOR' : '', W - m, H - 18 * u, { size: 10, align: 'right', track: 0.2, alpha: 0.5 });
+  fadeAll = 1;
+}
+
 // auto: the session ended (summary already set). By hand (E): the session so far.
 function openEnd(auto) {
   if (!auto && (S.live || !S.end.summary)) S.end.summary = { durationMs: sessionNow() - S.c.t0, seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost };
@@ -987,7 +1107,8 @@ addEventListener('keydown', (e) => {
     case 'w': S.warp = !S.warp; break;
     case 's': ST.on = !ST.on; if (!ST.on) { ST.events.length = 0; } break;
     case 'r': S.c = fresh(sessionNow()); S.keptIds = new Set(); dim.clear(); S.slots.forEach((s) => { s.kept = false; }); break;
-    case 'e': if (S.end.on) S.end.on = false; else openEnd(false); break;
+    case 'e': setPhase(PH.name === 'results' ? (S.live ? 'live' : 'roomloop') : 'results'); break;
+    case 'l': setPhase(PH.name === 'roomloop' ? (S.live ? 'live' : 'results') : 'roomloop'); break;
     default: return;
   }
   e.preventDefault();
@@ -999,7 +1120,11 @@ addEventListener('resize', resize);
 
 async function loadRoom() {
   try {
-    const [lay, manifest] = await Promise.all([fetch('/cloud/layout.json').then((r) => r.json()), loadManifest()]);
+    const [lay, manifest, kj] = await Promise.all([
+      fetch('/cloud/layout.json').then((r) => r.json()), loadManifest(),
+      fetch('/cloud/kinds.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    kinds = kj?.kinds || {};
     images = byId(manifest);
     layout = lay;
     items = layout.items.filter((it) => images[it.id]).map((it) => ({ ...it, ox: it.x, oy: it.y }));
@@ -1008,6 +1133,7 @@ async function loadRoom() {
     C = createCollective({
       subOf: (id) => images[id]?.subcategory,
       clusterOf: (id) => itemById.get(id)?.c,
+      kindOf: (id) => kinds[id],
       allIds: Object.keys(images),
       nClusters: layout.clusters.length,
     });

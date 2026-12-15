@@ -17,6 +17,8 @@ const PAD = 0.05;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const lerp = (a, b, t) => a + (b - a) * t;
 const INK = '#161514';
+// A stable pseudo-random number in [0, 1) for a string (so a reshuffle and its GIF are the same each time).
+const hash01 = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
 
 let atlasP = null;
 export function loadAtlas() {
@@ -53,14 +55,16 @@ export function mapPose(A, caption = '1,000 images, placed by what CLIP sees in 
 }
 
 // Packs square tiles (sizes in cells) onto a side × side grid, in order, each at the free place nearest
-// the centre: square rings, so the result is a grid, not a circle. → [{gx, gy}] (top-left cells).
-export function packGrid(sizes, side) {
+// the centre: square rings, so the result is a grid, not a circle. Within a ring the places are taken in
+// a scattered (seeded random) order, not around the clock, so it reads as a shuffle, not a rotation.
+// → [{gx, gy}] (top-left cells).
+export function packGrid(sizes, side, seed = '') {
   const free = new Uint8Array(side * side).fill(1);
   const c = (side - 1) / 2;
   const cells = [];
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) cells.push([x, y]);
   const ring = ([x, y], s) => Math.max(Math.abs(x + (s - 1) / 2 - c), Math.abs(y + (s - 1) / 2 - c));
-  const ang = ([x, y], s) => (Math.atan2(y + (s - 1) / 2 - c, x + (s - 1) / 2 - c) + 2 * Math.PI + Math.PI / 2) % (2 * Math.PI);
+  const ang = ([x, y], s) => hash01(`${seed}:${s}:${x}:${y}`);
   const orderFor = new Map();
   const order = (s) => orderFor.get(s) || orderFor.set(s, cells.filter(([x, y]) => x + s <= side && y + s <= side)
     .map((p) => ({ p, r: ring(p, s), a: ang(p, s) })).sort((A, B) => A.r - B.r || A.a - B.a).map((o) => o.p)).get(s);
@@ -97,7 +101,6 @@ export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set
     return { it, s: vec ? dot(v, vec) : 0 };
   });
   const order = [...sims].sort((a, b) => b.s - a.s || (a.it.id < b.it.id ? -1 : 1));
-  const N = order.length;
   // Tile sizes in cells: anchors 2–4 by dwell (the very longest 4), everything else 1.
   const size = (id) => {
     if (!anchorScore.has(id)) return 1;
@@ -107,8 +110,9 @@ export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set
   const sizes = order.map(({ it }) => size(it.id));
   const area = sizes.reduce((a, s) => a + s * s, 0);
   let side = Math.ceil(Math.sqrt(area * 1.04));
-  let cellsAt = packGrid(sizes, side);
-  while (cellsAt.some((c) => !c)) { side++; cellsAt = packGrid(sizes, side); }
+  const seed = anchors[0]?.id || '';
+  let cellsAt = packGrid(sizes, side, seed);
+  while (cellsAt.some((c) => !c)) { side++; cellsAt = packGrid(sizes, side, seed); }
   const u = (1 - 2 * PAD) / side;
   const sprites = new Map();
   order.forEach(({ it }, i) => {
@@ -119,7 +123,9 @@ export function shufflePose(A, { vec, vectors, kept = new Map(), letGo = new Set
     else if (letGo.has(it.id)) { a = 0.28; z = 0; }
     else if (shown && !shown.has(it.id)) { a = 0.55; }
     const w = (sz - (1 - GAP)) * u;
-    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: PAD + (gx + sz / 2) * u, y: PAD + (gy + sz / 2) * u, w, h: w, a, c: 0, z, d: (i / (N - 1)) * 0.4 });
+    // start times scattered too (the kept ones first), so the images don't sweep round in order
+    const d = anchorScore.has(it.id) ? 0.1 * hash01(it.id) : 0.05 + 0.4 * hash01(seed + it.id);
+    sprites.set('t:' + it.id, { kind: 'thumb', ref: it, x: PAD + (gx + sz / 2) * u, y: PAD + (gy + sz / 2) * u, w, h: w, a, c: 0, z, d });
   });
   return { sprites, bg: 0, caption };
 }
@@ -306,7 +312,8 @@ export class Stage {
 
   tick() {
     if (!this.running) return;
-    if (this.seq && this.canvas.isConnected) this.draw(this.frameAt((performance.now() - this.t0) / 1000));
+    // (not while hidden: /room keeps its stages in a display:none layer between uses)
+    if (this.seq && this.canvas.isConnected && this.canvas.getClientRects().length) this.draw(this.frameAt((performance.now() - this.t0) / 1000));
     requestAnimationFrame(() => this.tick());
   }
 

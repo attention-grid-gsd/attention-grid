@@ -100,3 +100,50 @@ export function pickStatement({ you = [], room = [], lastWho = null, lastShown =
   for (const list of order) if (list.length) return list[0];
   return null;
 }
+
+// ---------------------------------------------------------------- within a category (public/cloud/kinds.json)
+// News by topic, ads by product, historic art by medium, modern art by style.
+
+const KIND_PLURAL = {
+  print: 'prints', 'drawing and watercolor': 'drawings and watercolours', textile: 'textiles', photograph: 'photographs',
+  painting: 'paintings', ceramics: 'ceramics', glass: 'glass', metalwork: 'metalwork', sculpture: 'sculpture', furniture: 'furniture',
+};
+export function kindPhrase(sub, kind) {
+  if (sub === 'news') return kind === 'a portrait' ? 'news with a portrait' : `news about ${kind}`;
+  if (sub === 'ads') return `ads for ${kind}`;
+  if (sub === 'art_historic') return `historic ${KIND_PLURAL[kind] || kind}`;
+  return kind;   // modern art: the style itself ("cubism")
+}
+const OTHER = { news: 'other news', ads: 'other ads', art_historic: 'other historic art', art_modern: 'other modern art' };
+const ratioText = (r) => (r >= 10 ? int(r) : (Math.round(r * 10) / 10).toFixed(1));
+
+// kinds: { [sub]: { [kind]: {shown, dwell, zero} } } (zero = appearances with no look at all).
+// For each category: the kind looked at longest per appearance against the rest of the category (≥ 1.2×),
+// and the kind most often left without a glance (≥ 20 % more often than the rest).
+export function withinStatements(kinds, { who = 'THE ROOM', minN = 10 } = {}) {
+  const out = [];
+  const you = who === 'YOU';
+  for (const [sub, byKind] of Object.entries(kinds || {})) {
+    const list = Object.entries(byKind).filter(([, t]) => t.shown >= minN);
+    const tot = Object.values(byKind).reduce((a, t) => ({ shown: a.shown + t.shown, dwell: a.dwell + t.dwell, zero: a.zero + t.zero }), { shown: 0, dwell: 0, zero: 0 });
+    let best = null, worst = null;
+    for (const [kind, t] of list) {
+      const rest = { shown: tot.shown - t.shown, dwell: tot.dwell - t.dwell, zero: tot.zero - t.zero };
+      if (rest.shown < minN) continue;
+      const per = t.dwell / t.shown, perRest = rest.dwell / rest.shown;
+      if (per > 0 && perRest > 0) {
+        const r = per / perRest;
+        if (r >= 1 + MIN_DIFF && (!best || r > best.r)) best = { kind, r };
+      }
+      const z = t.zero / t.shown, zRest = rest.zero / rest.shown;
+      if (z >= 0.5 && z >= (1 + MIN_DIFF) * zRest && (!worst || z > worst.z)) worst = { kind, z, n: t.zero };
+    }
+    if (best) out.push({ id: `${you ? 'you' : 'room'}-look-${sub}`, who, text: up(`${you ? 'You looked' : 'We look'} at ${kindPhrase(sub, best.kind)} ${ratioText(best.r)}× longer than at ${OTHER[sub] || 'the rest'}.`) });
+    if (worst) {
+      out.push({ id: `${you ? 'you' : 'room'}-ignore-${sub}`, who, text: up(you
+        ? `You never looked at ${int(worst.n)} of the ${kindPhrase(sub, worst.kind)}.`
+        : `We ignore ${kindPhrase(sub, worst.kind)}: ${int(worst.z * 100)}% left without a glance.`) });
+    }
+  }
+  return out;
+}

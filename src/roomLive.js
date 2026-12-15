@@ -32,6 +32,7 @@ const plural = (n) => `${n} session${n === 1 ? '' : 's'}`;
 
 export async function roomLive(mapEl, cutEl, {
   supabase, images, includeTest, lambda, intervalS = 20, textEl = null, galleryEl = null, pairButton = null,
+  rowsSource = null,   // /room: its own rows (polled, plus the live visitor) instead of reading the view
 }) {
   const [A, ctx, all] = await Promise.all([loadAtlas(), loadMostContext(), allImagesById(images)]);
   if (!A || !ctx) { mapEl.hidden = true; cutEl.hidden = true; return; }
@@ -102,7 +103,7 @@ export async function roomLive(mapEl, cutEl, {
     if (busy) return;
     busy = true;
     try {
-      const rows = await fetchAll(supabase, 'v_most_exposures', { includeTest, order: [['started_at', true], ['session_key', true], ['image_id', true]] });
+      const rows = rowsSource ? await rowsSource() : await fetchAll(supabase, 'v_most_exposures', { includeTest, order: [['started_at', true], ['session_key', true], ['image_id', true]] });
       const order = sessionOrder(rows);
       const n = order.list.length;
       const sig = `${rows.length}:${n}`;

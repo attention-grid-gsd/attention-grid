@@ -10,12 +10,29 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" />
   <style>
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    #room { display: block; width: 100vw; height: 100vh; }
+    /* the top layer: statements, above everything */
+    #room-top { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 3; }
+    /* the animations (atlasStage.js), in greyscale on black: one square (the visitor) or two side by side (the room) */
+    #room-stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; z-index: 2;
+      opacity: 0; pointer-events: none; transition: opacity .3s linear; }
+    #room-stage figure { margin: 0; filter: grayscale(1) contrast(1.15); }
+    #room-stage figure[hidden] { display: none; }
+    #room-stage .stage-box canvas { display: block; }
+    #room-stage #pers .stage-box canvas { width: min(86vh, 90vw); height: min(86vh, 90vw); }
+    #room-stage .pair .stage-box canvas { width: min(45vw, 80vh); height: min(45vw, 80vh); }
+    #room-stage .pair { display: flex; gap: 3vw; }
+    #room-stage .stage-tools, #room-stage .stage-exit { display: none; }
   </style>
 </head>
 <body>
   <!-- Live projection for the demo: not linked from anywhere. See README, "Running the live demo". -->
   <canvas id="room" aria-label="Live view of the attention grid session in this browser"></canvas>
+  <div id="room-stage" aria-hidden="true">
+    <figure id="pers" hidden></figure>
+    <div class="pair" hidden><figure id="st-map"></figure><figure id="st-cut"></figure></div>
+  </div>
+  <canvas id="room-top" aria-hidden="true"></canvas>
   <script type="module" src="/src/room.js"></script>
 </body>
 </html>

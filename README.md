@@ -40,10 +40,16 @@ The visitor in the other window of **the same browser on the same laptop** arriv
 3. Click once on `/room` (this starts the sound: browsers need a click or key press first), then press **F** for full screen. The header should say `NO VISITOR`, `THE ROOM: … SESSIONS · UPDATED … S AGO` and `SOUND: ON`.
 4. Open `/` in a **separate window** (Ctrl+N / Cmd+N, not a tab) of the **same browser**, on the laptop screen, at the same address as step 2 (`localhost` and `vercel.app` don't see each other). **Make this window full-width** (maximised): the grid has fewer columns in a narrow window, and should stay 3×6. Add `?save=0` for a rehearsal that saves nothing.
 5. **Click into the `/` window** before the visitor starts. The grid stops counting attention when its window loses focus, so don't press keys on `/room` while a visitor is looking.
-6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. When the session ends, `/room` says what they kept and lost, then fades to the summary: their kept images, totals, attention index, their most and composite, and the room's composite (computed a few seconds later).
-7. For the next visitor, just start a new session on `/`; `/room` resets itself.
+6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. When the session ends, `/room` runs on its own:
+   - the end statements (`YOU KEPT 12. YOU LOST 40.`, then the room's);
+   - **the visitor's animation, full screen** (about 15 s): all 1,000 images reshuffled around what they kept, their most, then cut into their composite;
+   - **their results for 20 s**: kept images, totals, attention index, their most and composite, and the room's composite;
+   - **the room's animation**: its map and composite side by side, session by session (as on `/all`), with statements, until the next visitor starts.
+7. For the next visitor, just start a new session on `/`; `/room` goes back to the live map by itself.
 
-Keys on `/room`: **F** full screen · **M** mute · **I** images or plain squares · **W** warp (attention slowly pulls looked-at images to the centre and pushes the never-looked-at out; **W** again eases back) · **S** statements on/off · **R** reset the visitor's counters · **E** end view on/off.
+Keys on `/room`: **F** full screen · **M** mute · **I** images or plain squares · **W** warp (attention slowly pulls looked-at images to the centre and pushes the never-looked-at out; **W** again eases back) · **S** statements on/off · **R** reset the visitor's counters · **E** results on/off · **L** the room's animation on/off.
+
+Statements come from fixed templates filled with live numbers, about the visitor (`YOU`, after 30 s of session) and the room (`THE ROOM`, from 3 sessions), including what kind of image we look at or ignore within each category (from `public/cloud/kinds.json`: news by topic, ads by product, historic art by medium, modern art by style), e.g. `WE LOOK AT NEWS ABOUT DISASTER 2.1× LONGER THAN AT OTHER NEWS.` or `WE IGNORE ADS FOR TRAVEL: 78% LEFT WITHOUT A GLANCE.`
 Address options: `?test=1` includes test sessions, `?every=12` changes the statement interval (seconds), `?demo=0` leaves out the simulated visitors (by default they are included, as on `/all`).
 Sound: a soft tone per category while the visitor looks (historic art 220 Hz, modern art 330, newspapers 440, ads 660), a short noise click when an image is lost, a very quiet tick for each change from another laptop (at most 10 per poll). Never more than 3 bright flashes a second. Names are never sent to `/room`.
 
