@@ -358,7 +358,7 @@ export class Stage {
         g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
         g.globalAlpha = Math.min(1, s.a); g.strokeStyle = DARK ? '#fff' : INK; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
       } else if (s.kind === 'canvas') {
-        if (DARK) continue;
+        // the finished collage (colour blocks, duotone, marks): drawn on black too, as a paper square
         g.drawImage(s.ref, ox, oy, S, S);
       }
     }

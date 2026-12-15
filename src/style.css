@@ -23,6 +23,9 @@ button.link { border: none; padding: .3em .5em; text-decoration: underline; text
 .center { min-height: 100dvh; display: grid; place-items: center; padding: 2rem; }
 .start { width: min(420px, 100%); display: grid; gap: .8rem; }
 .start h1 { font-weight: 600; font-size: 2rem; margin: 0 0 1rem; letter-spacing: -.01em; }
+.input-choice { border: none; padding: 0; margin: .2rem 0 0; display: grid; gap: .35rem; }
+.input-choice legend { padding: 0; margin-bottom: .3rem; }
+.input-choice label { display: flex; gap: .5rem; align-items: baseline; cursor: pointer; }
 .choice { display: grid; gap: .3rem; text-align: left; padding: 1em 1.1em; }
 .choice b { font-weight: 600; font-size: 1.1rem; }
 .choice span { color: var(--muted); font-size: .9rem; }

@@ -1,6 +1,6 @@
 // Picks the next image for an empty tile.
 //
-// Interface (keep this when adding a RankNet sampler later):
+// Interface (createAttentiveSampler, below, keeps it too):
 //   const sampler = createRandomSampler(images, settings);
 //   sampler.pickNext({ onBoard: Set<imageId>, history: [...exposures so far], slot }) → image object
 //
@@ -60,9 +60,11 @@ export function createRandomSampler(images, settings) {
 
   return {
     name: 'random',
-    pickNext({ onBoard, slot }) {
-      let zone = settings.zoneLayout === 'batches' ? zoneOfBatch(placed, settings)
-        : slot === undefined ? null : zoneOfSlot(slot, settings);
+    pickNext({ onBoard, slot, zoneOverride }) {
+      // zoneOverride: the attentive sampler counts batches itself and passes the zone in
+      let zone = zoneOverride !== undefined ? zoneOverride
+        : settings.zoneLayout === 'batches' ? zoneOfBatch(placed, settings)
+          : slot === undefined ? null : zoneOfSlot(slot, settings);
       placed++;
       if (zone && !pools[zone].length) zone = null;   // no images for this zone: use everything
       const key = zone || 'all';
@@ -77,6 +79,83 @@ export function createRandomSampler(images, settings) {
       const img = candidates[Math.floor(Math.random() * candidates.length)];
       shown.add(img.id);
       return img;
+    },
+  };
+}
+
+// Attentive sampler: like a feed, it learns from the visitor as they look. Most new images
+// (settings.attentiveShare, default 0.7) are the images most like what this visitor has kept so far:
+// the CLIP direction v = kept (weighted by dwell) − λ · let go, the same direction that picks their
+// most (most.js). One is drawn from the 12 nearest unseen images in the zone, nearer ones more often.
+// The rest stay random, so every category still turns up. Until something is kept, or without the
+// vectors, it is the random sampler.
+//   vectors: Map<imageId, Float32Array> (unit length), from embeddings.js
+export const ATTENTIVE_TOP = 12;
+
+export function attentiveTarget(exposures, vectors, lambda = 0.5) {
+  const dim = vectors.values().next().value?.length || 0;
+  if (!dim) return null;
+  const k = new Float32Array(dim), l = new Float32Array(dim);
+  let wk = 0, nl = 0;
+  for (const e of exposures) {
+    const v = vectors.get(e.image_id);
+    if (!v) continue;
+    if (e.attended) { const w = Math.max(1, e.total_dwell_ms); for (let i = 0; i < dim; i++) k[i] += w * v[i]; wk += w; }
+    else if (e.outcome === 'faded') { for (let i = 0; i < dim; i++) l[i] += v[i]; nl++; }
+  }
+  if (!wk) return null;
+  const t = new Float32Array(dim);
+  let n = 0;
+  for (let i = 0; i < dim; i++) { t[i] = k[i] / wk - (nl ? lambda * l[i] / nl : 0); n += t[i] * t[i]; }
+  n = Math.sqrt(n) || 1;
+  for (let i = 0; i < dim; i++) t[i] /= n;
+  return t;
+}
+
+export function createAttentiveSampler(images, settings, vectors, { random = Math.random } = {}) {
+  const base = createRandomSampler(images, settings);
+  if (!vectors?.size) return base;
+  const share = Math.min(1, Math.max(0, settings.attentiveShare ?? 0.7));
+  const lambda = settings.mostLambda ?? 0.5;
+  const shown = new Set();
+  let placed = 0;
+  return {
+    name: 'attentive',
+    pickNext(ctx) {
+      const { onBoard, history = [], board = [], slot } = ctx;
+      // the zone this image belongs to, kept in step with the random sampler's count
+      const zone = settings.zoneLayout === 'batches' ? zoneOfBatch(placed, settings)
+        : slot === undefined ? null : zoneOfSlot(slot, settings);
+      placed++;
+      const target = random() < share ? attentiveTarget(history.concat(board), vectors, lambda) : null;
+      let pick = null;
+      if (target) {
+        const scored = [];
+        for (const img of images) {
+          if (shown.has(img.id) || onBoard.has(img.id)) continue;
+          if (zone && zoneOfImage(img) !== zone) continue;
+          const v = vectors.get(img.id);
+          if (!v) continue;
+          let d = 0;
+          for (let i = 0; i < v.length; i++) d += v[i] * target[i];
+          scored.push([d, img]);
+        }
+        scored.sort((a, b) => b[0] - a[0]);
+        const top = scored.slice(0, ATTENTIVE_TOP);
+        if (top.length) {
+          // nearer ones more often: weight 1/(rank+1)
+          const ws = top.map((_, r) => 1 / (r + 1)), sum = ws.reduce((a, b) => a + b, 0);
+          let r = random() * sum, i = 0;
+          while ((r -= ws[i]) > 0 && i < top.length - 1) i++;
+          pick = top[i][1];
+        }
+      }
+      if (!pick) {
+        // random, but the shared count above already moved on: ask the random sampler for this zone
+        pick = base.pickNext({ ...ctx, onBoard: new Set([...onBoard, ...shown]), zoneOverride: zone });
+      }
+      shown.add(pick.id);
+      return pick;
     },
   };
 }

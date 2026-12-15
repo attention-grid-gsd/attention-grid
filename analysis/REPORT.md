@@ -1,4 +1,4 @@
-# Art Is All You Need · final report
+# Attention Is All You Need · final report
 
 *Group MYALY · SCI 6492 Quantitative Aesthetics · Fall 2026 · draft of 15 December 2026*
 
@@ -8,9 +8,9 @@
 
 Every feed, front page and ad is built to win a few seconds of our looking, and what wins is shown again, while what loses sinks out of sight. Museums work the same way, more slowly: what visitors walk past goes back to storage. None of us sees this filter, yet together we run it. Each glance is a vote, and the sum of everyone's glances decides which images stay in our shared culture and which disappear.
 
-*Art Is All You Need* makes that filter visible and puts the visitor inside it. A grid of found images (museum art, modern art, newspaper front pages, ads) faces the visitor, and nothing is explained. An image nobody looks at fades and is replaced. An image someone looks at stays, and the longer they look, the longer it lingers. A glance at a fading image brings it back; once it is gone, it is gone. The visitor learns the rule by losing things.
+*Attention Is All You Need* makes that filter visible and puts the visitor inside it. A grid of found images (museum art, modern art, newspaper front pages, ads) faces the visitor, and nothing is explained. An image nobody looks at fades and is replaced. An image someone looks at stays, and the longer they look, the longer it lingers. A glance at a fading image brings it back; once it is gone, it is gone. The visitor learns the rule by losing things.
 
-What a visitor keeps becomes a portrait of their attention: an image they have never seen, chosen as the closest to what they kept, and a collage cut from what they kept. Session by session, what everyone keeps becomes a portrait of *collective* attention, shown live in the room. The title turns "Attention Is All You Need", the paper behind the transformer, back on people: the machine's attention is a mechanism, ours is a choice that is constantly being made for us.
+What a visitor keeps becomes a portrait of their attention: an image they have never seen, chosen as the closest to what they kept, and a collage cut from what they kept. Session by session, what everyone keeps becomes a portrait of *collective* attention, shown live in the room. The title is borrowed from "Attention Is All You Need" (Vaswani et al., 2017), the paper behind the transformer and so behind CLIP, which this piece uses to read every image. There, attention is a mechanism that weighs what matters; here it is a human choice, and one that is constantly being made for us.
 
 ## Why it matters
 
@@ -28,7 +28,7 @@ The message is simple: **what we don't look at disappears, and our looking is no
 
 - **A. Art against the feed.** When museum art has to compete with front pages and ads for the same glance, does it survive?
 - **B. Which images survive.** Within art and within each category, which periods, media, styles and subjects hold the eye, and which are let go?
-- **C. How design steers attention.** The grid is itself a manipulation: images fade, and a fading image calls for rescue. How much of what people keep do they keep because it was about to vanish?
+- **C. How design steers attention.** The grid is itself a manipulation: images fade, and a fading image calls for rescue. How much of what people keep do they keep because it was about to vanish? And the grid learns as a feed does: most new images are chosen to resemble what the visitor has already kept. How quickly does a visitor's own looking narrow what they are shown?
 
 **The purpose of the experiment** is to turn an invisible, collective process into something each visitor can feel and everyone can see. Each visitor leaves with a record of where their attention went. The room keeps a running record of what we, together, keep and let disappear. The same data drives the analysis: what people keep, by category and kind (sections J and L), and whether a RankNet can learn a person's or a room's taste from their glances (section K).
 
@@ -57,6 +57,8 @@ Every figure is in `analysis/figures/` as a PNG and can go straight into slides 
 ## A. The piece
 
 Visitors see a grid of found images: historic art, modern art, newspaper front pages and ads. Whatever they don't attend to fades and is replaced. Whatever they look at stays, and the longer they look, the longer it lingers. At the end they get two new artifacts built only from existing images: **their most**, an image they have never seen, chosen as the most like what they kept and the least like what they let go; and **their composite**, a dense collage of real fragments cut from the images they kept. The room accumulates the same two artifacts for everyone, live on `/all`, with a history of both after every session.
+
+**The grid learns, as a feed does.** Seven new images in ten are the unseen images most like what the visitor has kept so far: the CLIP direction of what they kept (weighted by how long they looked) minus half of what they let fade, the same direction that picks their most (section G). Each is drawn from the twelve nearest, nearer ones more often, so the board drifts towards the visitor's interest without repeating itself. The other three in ten stay random, so every category keeps turning up. In a test where only news was ever looked at, 73 % of the new images were news within a few minutes. This is the feed's loop made visible: attention shapes what is offered, and what is offered shapes attention. `/admin` can set the share, or switch back to fully random images (`sampler`); each session records which it ran with.
 
 The course theme is *all images are found*. Nothing in the pipeline generates pixels. Images are selected (CLIP similarity), cut (segmentation into polygons) and arranged (a seeded layout). The composites are clipped from the original files at display time.
 
@@ -204,7 +206,7 @@ With the plain rule, the 23 real sessions gave 17 different mosts, and one image
 
 ## H. Gaze tracking
 
-Yolanda's gaze input runs entirely in the browser. After name and consent, the visitor allows the camera and clicks 13 dots; the eyes are measured on every camera frame while each dot shrinks. Then 4 check dots, placed where nothing was calibrated, measure the error. Below 0.6 tile widths, gaze is used; otherwise the visitor continues with the mouse, and the session records which input was actually used, with the measured error and the engine.
+Yolanda's gaze input runs entirely in the browser. On the start screen the visitor chooses to look with their eyes or the mouse. With their eyes, the visitor allows the camera and clicks 13 dots; the eyes are measured on every camera frame while each dot shrinks. Then 4 check dots, placed where nothing was calibrated, measure the error. Below 0.6 tile widths, gaze is used; otherwise the visitor continues with the mouse, and the session records which input was actually used, with the measured error and the engine.
 
 ![](figures/18_gaze_calibration.png)
 
@@ -292,7 +294,7 @@ This data comes from the `/admin` export of 14 December: **24 sessions by 5 peop
 
 **Within a session.** In 8 of 12 sessions, fewer images were kept in the last third than in the first: S8, for example, fell from 25 % to 3 %. Visitors seem to settle on what they already hold and let new images go. Kept images stay on the board, so attention also has fewer new tiles to go to.
 
-**Limits.** This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 134 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers.
+**Limits.** The pilot sessions all ran with random new images; sessions from now on mostly see images like what they kept, so their keep rates describe a feed, not a fair contest between categories, and the two should be analysed apart. This is pilot data from the people who built the piece. They knew how it worked and often tested a feature rather than looking. 134 attention events point to images that are missing from the export (cut off when a tab was closed). The export does not record the "Keep going?" answers.
 
 ## K. Can a RankNet predict attention?
 

@@ -7,7 +7,8 @@ import { createClock } from './clock.js';
 import { createGrid } from './grid.js';
 import { emit as roomEmit } from './broadcast.js';
 import { md5 } from './md5.js';
-import { createRandomSampler } from './sampler.js';
+import { createRandomSampler, createAttentiveSampler } from './sampler.js';
+import { loadImageEmbeddings } from './embeddings.js';
 import { createMouseSource } from './attention/mouse.js';
 import { createLogger } from './logger.js';
 import { computeResults, renderResults, collectiveSurvival, posterPng, SUB_ORDER, SUB_LABELS } from './results.js';
@@ -46,6 +47,12 @@ async function init() {
 
   if (tooSmall()) { show('screen-mobile'); return; }
   chooseMode();
+
+  // Look with: eyes (gaze) or the mouse. Preselected from /admin or ?input=; the visitor decides.
+  const pre = document.querySelector(`input[name="input"][value="${settings.inputMode === 'gaze' ? 'gaze' : 'mouse'}"]`);
+  if (pre) pre.checked = true;
+  // the CLIP vectors for the attentive sampler, loaded while the visitor reads the start screen
+  if (settings.sampler === 'attentive') loadImageEmbeddings();
 
   const name = $('#name'), consent = $('#consent'), go = $('#start');
   const check = () => { go.disabled = !(name.value.trim() && consent.checked); };
@@ -98,6 +105,8 @@ async function startSession(displayName) {
   // Input: mouse by default. In gaze mode the visitor calibrates first; if the camera is refused
   // or they prefer not to, the session runs with the mouse and is recorded as such.
   let inputMode = 'mouse', gazeErrorPx = null;
+  const chosen = document.querySelector('input[name="input"]:checked')?.value;
+  if (chosen) settings = { ...settings, inputMode: chosen };   // recorded with the session's settings
   if (settings.inputMode === 'gaze') {
     show('screen-calibrate');
     const { runCalibration } = await import('./attention/calibrate.js');
@@ -108,7 +117,14 @@ async function startSession(displayName) {
     ? (await import('./attention/gaze.js')).createGazeSource()
     : createMouseSource();
   const logger = createLogger(noSave ? null : supabase, sessionId, inputMode);
-  const sampler = createRandomSampler(images, settings);
+  // New images: attentive (most are the images most like what this visitor kept so far) or random.
+  // Without the vectors it is random, and the session records which sampler actually ran.
+  let sampler = createRandomSampler(images, settings);
+  if (settings.sampler === 'attentive') {
+    const emb = await loadImageEmbeddings().catch(() => null);
+    if (emb?.vectors) sampler = createAttentiveSampler(images, settings, emb.vectors);
+  }
+  if (sampler.name !== settings.sampler) settings = { ...settings, sampler: sampler.name };
 
   show('screen-grid');
   const gridEl = $('#grid');

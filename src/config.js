@@ -2,7 +2,7 @@
 // Priority: DEFAULTS  <  live settings from Supabase (/admin)  <  URL parameters (for quick tests).
 
 export const DEFAULTS = {
-  title: 'Art Is All You Need',
+  title: 'Attention Is All You Need',
   rows: 2,
   cols: 5,                 // 2×5: the biggest tiles that still fill a laptop screen (gaze needs them)
   dwellThresholdMs: 300,   // hover shorter than this doesn't count as "attended"
@@ -24,7 +24,8 @@ export const DEFAULTS = {
   textCols: 2,             // columns in the text zone (split layouts only)
   showSimulated: true,     // public /all and /cloud include the simulated visitors (not labelled on public pages)
   mostLambda: 0.5,         // "The Most": how strongly what you let go pushes away (0–1)
-  sampler: 'random',
+  sampler: 'attentive',    // 'attentive': most new images are the ones most like what this visitor kept · 'random'
+  attentiveShare: 0.7,     // attentive: the share of new images chosen by similarity (the rest stay random)
   categoryWeights: { art_historic: 0.25, art_modern: 0.25, news: 0.25, ads: 0.25, other: 0 },
   inputMode: 'mouse',      // 'mouse' | 'gaze' (webcam eye tracking with a calibration step; falls back to mouse)
   gazeEngine: 'iris',      // 'iris' | 'webgazer' — which eye tracker gaze mode uses (see src/attention/gaze.js)
@@ -57,6 +58,8 @@ export const SETTINGS_SCHEMA = [
   { key: 'mostLambda', type: 'number', min: 0, max: 1, step: 0.05, label: 'The Most: λ — how strongly what was let go pushes away (0–1)' },
   { key: 'inputMode', type: 'select', options: ['mouse', 'gaze'], label: 'Input — mouse hover, or gaze (webcam eye tracking, visitors calibrate first)' },
   { key: 'gazeEngine', type: 'select', options: ['webgazer', 'iris'], label: 'Gaze engine — only used when Input is gaze' },
+  { key: 'sampler', type: 'select', options: ['attentive', 'random'], label: 'New images — attentive: most are the images most like what the visitor kept so far (CLIP), the rest random · random: all random' },
+  { key: 'attentiveShare', type: 'number', min: 0, max: 1, step: 0.05, label: 'Attentive: share of new images chosen by similarity (0–1)' },
   { key: 'categoryWeights', type: 'weights', label: 'Category share (relative weights)' },
 ];
 
@@ -64,7 +67,7 @@ export const SETTINGS_SCHEMA = [
 const URL_MAP = {
   rows: 'rows', cols: 'cols', dwell: 'dwellThresholdMs', grace: 'graceMs', linger: 'lingerMultiplier',
   fade: 'fadeMs', style: 'fadeStyle', gap: 'blankGapMs', autoend: 'autoEndS', endafter: 'endEnabledAfterS', input: 'inputMode', engine: 'gazeEngine',
-  prompt: 'endPromptS', zones: 'zoneLayout', batch: 'batchSize', textcols: 'textCols', lambda: 'mostLambda',
+  prompt: 'endPromptS', sampler: 'sampler', attentive: 'attentiveShare', zones: 'zoneLayout', batch: 'batchSize', textcols: 'textCols', lambda: 'mostLambda',
 };
 
 export function mergeSettings(base, override) {
@@ -101,11 +104,11 @@ export const DEPLOY_ENV = typeof __DEPLOY_ENV__ === 'undefined' ? 'development' 
 export const IS_PREVIEW = DEPLOY_ENV === 'preview';
 
 // The settings stored in /admin, as they apply now: settings saved before the current version (the
-// MVP's 3×6 grid and timing) are out of date, so only their title is kept; the defaults apply until
+// MVP's 3×6 grid, its timing and its old title) are out of date and ignored; the defaults apply until
 // someone saves in /admin again.
 export function storedSettings(raw) {
   if (!raw) return {};
-  if ((raw.settingsVersion || 1) < DEFAULTS.settingsVersion) return raw.title ? { title: raw.title } : {};
+  if ((raw.settingsVersion || 1) < DEFAULTS.settingsVersion) return {};
   return raw;
 }
 

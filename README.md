@@ -1,4 +1,4 @@
-# Art Is All You Need (attention-grid)
+# Attention Is All You Need (attention-grid)
 
 *Working title, a play on "Attention Is All You Need" (Vaswani et al., 2017).*
 
@@ -101,7 +101,11 @@ No cursor coordinates are stored; positions are fixed, so scanpaths, jump distan
 ### Settings (`/admin`)
 Grid rows/cols, dwell threshold, grace period, linger multiplier (+ min/max), fade duration and style (`opacity`, `blur`, `flip`), fade-in, blank gap (on/off, ms), end-button delay, auto-end (hard cap), "keep going?" interval and time-out, zones (text-heavy images in their own columns) and text-zone width, The Most's λ, category weights. Each session stores the settings it ran with.
 
-**Code defaults (since 2026-12-13):** 2×5 grid, grace 2 s, fade 2 s, a "Keep going?" question every 45 s (no answer within 15 s ends the session; hard cap 5 min), text zone = the left 2 columns, λ = 0.5. Settings saved in `/admin` override code defaults, but only if they were saved with the current settings version (`settingsVersion` 2): the old saved values (3×6, 1 s) are ignored apart from the title. Save in `/admin` once to make the stored settings current again. New sessions record `n_continues` and `end_reason` = `prompt` (chose "End here") or `prompt_timeout`.
+**Look with:** the start screen asks the visitor to look with their eyes (webcam, calibrated first) or the mouse; it is preselected from `/admin` or `?input=gaze|mouse`.
+
+**New images follow attention:** with `sampler` = `attentive` (the default), 7 in 10 new images are the unseen images most like what the visitor has kept so far (CLIP, the same direction as their most), the rest random; `attentiveShare` sets the share, `?sampler=random` turns it off. Sessions record which sampler ran.
+
+**Code defaults (since 2026-12-13):** 2×5 grid, grace 2 s, fade 2 s, a "Keep going?" question every 45 s (no answer within 15 s ends the session; hard cap 5 min), text zone = the left 2 columns, λ = 0.5. Settings saved in `/admin` override code defaults, but only if they were saved with the current settings version (`settingsVersion` 2): the old saved values (3×6, 1 s, the old title) are ignored. Save in `/admin` once to make the stored settings current again. New sessions record `n_continues` and `end_reason` = `prompt` (chose "End here") or `prompt_timeout`.
 
 ## Images
 `public/tiles/manifest.json` is an array of entries like:
