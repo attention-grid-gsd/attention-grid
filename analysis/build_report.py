@@ -95,7 +95,7 @@ def main():
         breaks.add(small[0])
         doc.close()
     for i, pg in enumerate(doc):
-        pg.insert_text((48, PAGE.height - 28), f"Attention Is What We Design · final report · {i + 1}/{len(doc)}", fontsize=7, color=(0.45, 0.45, 0.45))
+        pg.insert_text((48, PAGE.height - 28), f"Attention Is All We Seek · final report · {i + 1}/{len(doc)}", fontsize=7, color=(0.45, 0.45, 0.45))
     # one copy of each font and image (every part embeds its own), compressed
     tmp = out.with_suffix(".tmp.pdf")
     doc.save(str(tmp), garbage=4, deflate=True, deflate_images=True, deflate_fonts=True)

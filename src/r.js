@@ -20,7 +20,7 @@ async function main() {
 
   const { session, exposures, events } = data;
   const settings = session.config || {};
-  const title = settings.title || 'Attention Is What We Design';
+  const title = settings.title || 'Attention Is All We Seek';
   document.querySelectorAll('[data-title]').forEach((el) => { el.textContent = title; });
   const imagesById = byId(images);
   const durationMs = session.duration_ms ?? Math.max(0, ...exposures.map((e) => e.removed_ms || 0));
