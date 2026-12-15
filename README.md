@@ -29,18 +29,23 @@ npm run dev                  # http://localhost:5173  (results page in dev: /r.h
 Without the two Supabase variables the site runs in **local mode**: everything works, nothing is saved, no QR code.
 
 ## Running the live demo
-`/room` is a projection of the session happening in another window of **the same browser on the same laptop**: the grid as outlines and black-and-white images, the attended tile in white with a live millisecond counter, the forgotten images scrolling on the right, the attention index at the bottom, and sound. The two windows talk through the browser (`BroadcastChannel`), with no server and no delay. `/room` is not linked from any page.
+`/room` is a full-screen projection: the room's **collective attention map** (all 1,000 images at their CLIP positions from `/cloud`, brightness = the room's attention index, size = the room's total dwell, with the cluster names), **the forgotten** of every session on the right (each line starts with a 4-character anonymous session code), **the room's numbers** at the bottom (with a tick for the current visitor on each attention-index bar), and **the visitor's grid** small at the bottom left. Every 9 s a **statement** fills the screen ("YOU HAVE LET 34 IMAGES DISAPPEAR."), made only from fixed templates and live numbers.
+
+The visitor in the other window of **the same browser on the same laptop** arrives instantly through the browser (`BroadcastChannel`): the image they look at pulses on the map, joined to their grid cell by a thin line; a lost image flickers once and dims. Other laptops arrive from the database every 5 s (the read-only view `v_most_exposures`, no names). If the database can't be reached, `/room` keeps working with the visitor alone (the header says `LOCAL ONLY`). `/room` is not linked from any page.
+
+**Before the day:** run `supabase/migrations/20261213_most.sql` once in Supabase → SQL Editor. It creates `v_most_exposures`; without it `/room` (and `/all`, `/cloud`) only shows this laptop plus the simulated visitors.
 
 1. Plug in the projector and set it to **extend** the display (not mirror).
 2. In Chrome, open the site's `/room` (for example `https://attention-grid.vercel.app/room`, or `http://localhost:5173/room.html` with `npm run dev`). Drag that window to the projector.
-3. Click once on `/room` (this starts the sound: browsers need a click or key press first), then press **F** for full screen. The header should say `WAITING FOR A SESSION` and `SOUND: ON`.
-4. Open `/` in a **separate window** (Ctrl+N / Cmd+N, not a tab) of the **same browser**, on the laptop screen. Same address as step 2 (both must be on the same site; `localhost` and `vercel.app` don't see each other). Add `?save=0` for a rehearsal that saves nothing.
-5. **Click into the `/` window** before the visitor starts. The grid stops counting attention when its window loses focus, so don't press keys on `/room` while a visitor is looking (the keys work on whichever window is focused).
-6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. `/room` follows it live. When the session ends, `/room` fades to the summary (kept images, totals, attention index, and the visitor's most and composite once they are computed, a few seconds later).
+3. Click once on `/room` (this starts the sound: browsers need a click or key press first), then press **F** for full screen. The header should say `NO VISITOR`, `THE ROOM: … SESSIONS · UPDATED … S AGO` and `SOUND: ON`.
+4. Open `/` in a **separate window** (Ctrl+N / Cmd+N, not a tab) of the **same browser**, on the laptop screen, at the same address as step 2 (`localhost` and `vercel.app` don't see each other). **Make this window full-width** (maximised): the grid has fewer columns in a narrow window, and should stay 3×6. Add `?save=0` for a rehearsal that saves nothing.
+5. **Click into the `/` window** before the visitor starts. The grid stops counting attention when its window loses focus, so don't press keys on `/room` while a visitor is looking.
+6. The visitor enters a name, agrees, (calibrates, in gaze mode), and the grid starts. When the session ends, `/room` says what they kept and lost, then fades to the summary: their kept images, totals, attention index, their most and composite, and the room's composite (computed a few seconds later).
 7. For the next visitor, just start a new session on `/`; `/room` resets itself.
 
-Keys on `/room`: **F** full screen · **M** mute · **I** images on/off · **R** reset the counters · **E** end view on/off.
-If `/room` is opened mid-session it catches up with the board and the counts (the forgotten list starts from then). Names are never sent to `/room`.
+Keys on `/room`: **F** full screen · **M** mute · **I** images or plain squares · **W** warp (attention slowly pulls looked-at images to the centre and pushes the never-looked-at out; **W** again eases back) · **S** statements on/off · **R** reset the visitor's counters · **E** end view on/off.
+Address options: `?test=1` includes test sessions, `?every=12` changes the statement interval (seconds), `?demo=0` leaves out the simulated visitors (by default they are included, as on `/all`).
+Sound: a soft tone per category while the visitor looks (historic art 220 Hz, modern art 330, newspapers 440, ads 660), a short noise click when an image is lost, a very quiet tick for each change from another laptop (at most 10 per poll). Never more than 3 bright flashes a second. Names are never sent to `/room`.
 
 ## Deploy
 Vercel (framework: Vite) with env vars `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Database: run `supabase/schema.sql` in the Supabase SQL editor, then `select public.set_admin_password('…');`. Step by step: `SETUP.md`.

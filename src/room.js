@@ -17,6 +17,7 @@
 import { createCollective, POLL_MS } from './roomData.js';
 import { loadManifest, tileUrl, byId } from './images.js';
 import { imageLabel } from './imageLabel.js';
+import { md5 } from './md5.js';
 import { youStatements, roomStatements, pickStatement, lossEvent, endEvents, LOSS_STEPS } from './roomStatements.js';
 
 const CHANNEL = 'attention-room';
@@ -54,7 +55,8 @@ const emptySlot = () => ({ state: 'empty', image_id: null, title: '', sub: '', s
 function ensureSlots(n) { while (S.slots.length < n) S.slots.push(emptySlot()); }
 function sessionNow() { return (S.live && !S.paused) ? S.clock.ts + (performance.now() - S.clock.at) : S.clock.ts; }
 function tick(ts) { if (typeof ts === 'number') S.clock = { ts, at: performance.now() }; }
-const codeOf = (sk) => String(sk || '').slice(0, 4) || '····';
+// 4 anonymous characters per session (session keys are md5 already; anything else is hashed first).
+const codeOf = (sk) => (!sk ? '····' : /^[0-9a-f]{4}/.test(sk) ? sk.slice(0, 4) : md5(sk).slice(0, 4));
 
 // ---------------------------------------------------------------- state: the room (collective)
 
@@ -742,10 +744,19 @@ function drawMap(now) {
   // cluster labels, where their images are now
   const cx = new Float64Array(layout.clusters.length), cy = new Float64Array(layout.clusters.length), cn = new Float64Array(layout.clusters.length);
   for (const it of items) { cx[it.c] += it.x; cy[it.c] += it.y; cn[it.c]++; }
+  font(9); spacing(0.14);
   layout.clusters.forEach((c, i) => {
     if (!cn[i]) return;
     const x = L.mapX + (cx[i] / cn[i]) * L.side, y = L.mapY + (cy[i] / cn[i]) * L.side;
-    text(c.label.toUpperCase(), x, y, { size: 9, align: 'center', base: 'middle', track: 0.14, alpha: 0.62 });
+    const label = c.label.toUpperCase(), w = g.measureText(label).width + 10 * u;
+    g.globalAlpha = fadeAll * 0.72; g.fillStyle = '#000';
+    g.fillRect(x - w / 2, y - 8 * u, w, 16 * u);
+  });
+  spacing(0);
+  layout.clusters.forEach((c, i) => {
+    if (!cn[i]) return;
+    const x = L.mapX + (cx[i] / cn[i]) * L.side, y = L.mapY + (cy[i] / cn[i]) * L.side;
+    text(c.label.toUpperCase(), x, y, { size: 9, align: 'center', base: 'middle', track: 0.14, alpha: 0.8 });
   });
 }
 
@@ -816,7 +827,7 @@ function drawForgotten(now) {
   const lh = 19 * u, y0 = listY0 + 46 * u;
   const slide = lh * Math.max(0, 1 - (now - lastLossAt) / 140);
   g.save();
-  g.beginPath(); g.rect(colX, listY0 + 26 * u, colW, listY1 - listY0 - 26 * u); g.clip();
+  g.beginPath(); g.rect(colX, y0 - 13 * u, colW, listY1 - y0 + 13 * u); g.clip();   // rows slide in from under the rule
   font(11);
   const cW = g.measureText('0000  ').width, tW = g.measureText('00:00:00.000  ').width, sW = g.measureText('ART_HISTORIC  ').width, dW = g.measureText('dwell 0000ms').width;
   const maxRows = Math.ceil((listY1 - y0) / lh) + 1;
