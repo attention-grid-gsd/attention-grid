@@ -2,7 +2,7 @@
 // Priority: DEFAULTS  <  live settings from Supabase (/admin)  <  URL parameters (for quick tests).
 
 export const DEFAULTS = {
-  title: 'Attention Is All You Need',
+  title: 'Attention Is What We Design',
   rows: 2,
   cols: 5,                 // 2×5: the biggest tiles that still fill a laptop screen (gaze needs them)
   dwellThresholdMs: 300,   // hover shorter than this doesn't count as "attended"

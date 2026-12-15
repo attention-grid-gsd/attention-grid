@@ -136,7 +136,7 @@ export async function posterPng(r, { imagesById, tileUrl, name, title, most }) {
   g.font = '600 44px system-ui, sans-serif';
   g.fillText(name ? `${name}'s collection` : 'My collection', pad, pad + 40);
   g.font = '400 26px system-ui, sans-serif';
-  g.fillText(title || 'Attention Is All You Need', pad, pad + 84);
+  g.fillText(title || 'Attention Is What We Design', pad, pad + 84);
   const size = (W - 2 * pad - 2 * gap) / 3;
   const top = pad + 120;
   const load = (src) => new Promise((res) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });

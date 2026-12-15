@@ -1,6 +1,6 @@
-# Attention Is All You Need (attention-grid)
+# Attention Is What We Design (attention-grid)
 
-*Working title, a play on "Attention Is All You Need" (Vaswani et al., 2017).*
+*Working title, a play on "Attention Is What We Design" (Vaswani et al., 2017).*
 
 A website and art piece about attention. Visitors see a 2×5 grid of images (historic art, modern art, news, ads). **What they don't attend to fades and is replaced; what they attend to stays, and the longer they look, the longer it lingers.** At the end they get a personal result (QR code → phone), and every session feeds a shared dataset.
 

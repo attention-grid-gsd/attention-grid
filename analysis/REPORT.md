@@ -1,4 +1,4 @@
-# Attention Is All You Need · final report
+# Attention Is What We Design · final report
 
 *Group MYALY · SCI 6492 Quantitative Aesthetics · Fall 2026 · draft of 15 December 2026*
 
@@ -8,9 +8,9 @@
 
 Every feed, front page and ad is built to win a few seconds of our looking, and what wins is shown again, while what loses sinks out of sight. Museums work the same way, more slowly: what visitors walk past goes back to storage. None of us sees this filter, yet together we run it. Each glance is a vote, and the sum of everyone's glances decides which images stay in our shared culture and which disappear.
 
-*Attention Is All You Need* makes that filter visible and puts the visitor inside it. A grid of found images (museum art, modern art, newspaper front pages, ads) faces the visitor, and nothing is explained. An image nobody looks at fades and is replaced. An image someone looks at stays, and the longer they look, the longer it lingers. A glance at a fading image brings it back; once it is gone, it is gone. The visitor learns the rule by losing things.
+*Attention Is What We Design* makes that filter visible and puts the visitor inside it. A grid of found images (museum art, modern art, newspaper front pages, ads) faces the visitor, and nothing is explained. An image nobody looks at fades and is replaced. An image someone looks at stays, and the longer they look, the longer it lingers. A glance at a fading image brings it back; once it is gone, it is gone. The visitor learns the rule by losing things.
 
-What a visitor keeps becomes a portrait of their attention: an image they have never seen, chosen as the closest to what they kept, and a collage cut from what they kept. Session by session, what everyone keeps becomes a portrait of *collective* attention, shown live in the room. The title is borrowed from "Attention Is All You Need" (Vaswani et al., 2017), the paper behind the transformer and so behind CLIP, which this piece uses to read every image. There, attention is a mechanism that weighs what matters; here it is a human choice, and one that is constantly being made for us.
+What a visitor keeps becomes a portrait of their attention: an image they have never seen, chosen as the closest to what they kept, and a collage cut from what they kept. Session by session, what everyone keeps becomes a portrait of *collective* attention, shown live in the room. The title answers "Attention Is All You Need" (Vaswani et al., 2017), the paper behind the transformer and so behind CLIP, which this piece uses to read every image. In the machine, attention is a mechanism that someone designed. Ours is designed too: by feeds, front pages and ads, and here, openly, by us. A grid that fades what you ignore and offers more of what you keep is a design for attention, and the piece asks visitors to notice it working on them.
 
 ## Why it matters
 
