@@ -9,7 +9,7 @@
   <section class="page cloud-page">
     <header class="bar"><span class="title" data-title>Art Is All You Need</span><span class="small"><a href="/all">everyone</a> · <b>cloud</b></span></header>
     <div class="cloud-head">
-      <p class="small">All 1,000 images, placed by what CLIP sees in them: similar images sit close, whatever their category. Drag to move, scroll or pinch to zoom, hover or tap an image.</p>
+      <p class="small">CLIP places similar images close together. Drag to move, scroll or pinch to zoom. Click or tap an image to collect it for your poster.</p>
       <div class="cloud-controls small">
         <span id="cats" class="chips"></span>
         <label><input type="checkbox" id="show-labels" checked /> cluster labels</label>
@@ -18,6 +18,70 @@
         <span id="cloud-note" class="muted"></span>
       </div>
     </div>
+    <div class="palette-bar">
+      <strong>My palette</strong>
+      <div id="palette"></div>
+      <span id="picked" role="status">0 / 12</span>
+      <button id="ai-start">Try RankNet demo</button>
+      <button id="compose" disabled>Compose ↗</button>
+    </div>
+    <dialog id="studio" aria-labelledby="poster-title">
+      <header><button id="back">← Cloud</button><strong id="poster-title">My poster</strong><button id="sculpture">Sculpture</button><button id="png">Save PNG ↓</button></header>
+      <div class="desk">
+        <div class="paper"><canvas id="poster" width="2000" height="2500"></canvas>
+          <div id="model" hidden></div>
+        </div>
+        <aside>
+          <div id="edits">
+          <small id="rank-note"></small>
+          <strong>Layers</strong>
+          <div id="layers"></div>
+          <p id="caption"></p>
+          <details open><summary>Replace image</summary>
+            <select id="method" aria-label="Replacement method"><option value="near">CLIP · Similar</option><option value="far">CLIP · Unexpected</option><option value="rank" disabled>RankNet · Your picks</option></select>
+            <div id="choices"></div>
+          </details>
+          <details open><summary>Transform & crop</summary>
+            <div id="transform"></div>
+            <label>Mask <select id="mask"><option>Rectangle</option><option>Ellipse</option></select></label>
+          </details>
+          <details open><summary>Colour & opacity</summary>
+            <div id="colour"></div>
+            <label>Blend <select id="blend"><option>Normal</option><option>Multiply</option><option>Screen</option><option>Overlay</option></select></label>
+          </details>
+          <div><button id="lower">To back</button> <button id="raise">To front</button></div>
+          <div><button id="remove">Remove</button> <button id="undo">Undo</button></div>
+          <label>Paper <input type="color" id="paper" value="#f6f2e9"></label>
+          <small>Drag images to arrange them. The blue outline stays off your 2,000 × 2,500 px print. Save before leaving this page.</small>
+          </div>
+          <div id="print-options" hidden>
+            <strong>Attention Sculpture</strong>
+            <small>Click a piece to edit · Drag to orbit · Scroll to zoom</small>
+            <label>Composition <select id="composition"><option>Cubist collage</option><option>Architecture</option></select></label>
+            <div id="parts"></div>
+            <label id="form-row">Piece <select id="form"><option>Automatic</option><option>Cutout</option><option>Folded fan</option><option>Loop</option></select></label>
+            <div id="adjust"></div>
+            <fieldset id="building" class="structure-tools">
+              <legend>Architecture</legend>
+              <label>Support <select id="structure"><option>Atelier</option><option>Steel</option><option>Concrete</option><option>Solid color</option><option>Off</option></select></label>
+              <label>Color <input type="color" id="structure-color" value="#c5bfb3"></label>
+              <label>Thickness <input type="range" id="gauge" min="18" max="125" value="67"></label>
+              <small>Image edges guide the columns, levels and braces. Preview and PNG only.</small>
+            </fieldset>
+            <label>Material <select id="metal"><option>From image</option><option>Silver</option><option>Porcelain</option><option>Copper</option><option>Obsidian</option><option>Original image</option></select></label>
+            <small id="surface"></small><label>Source <select id="fragment"></select></label>
+            <canvas id="trace" width="460" height="310"></canvas>
+            <small id="tip">Draw a closed outline on the image to sculpt your own cutout.</small>
+            <strong id="swap-label">Replace this piece</strong>
+            <div id="swaps"></div>
+            <button id="more-picks">More images ↻</button>
+            <label><input type="checkbox" id="frame" checked> Show connecting wires</label>
+            <button id="stl" disabled>Download selected STL ↓</button>
+            <small>One piece only · Check disconnected parts, scale and supports before printing. Sculpture edits reset when you leave this view.</small></div>
+          <small id="notice" role="status"></small>
+        </aside>
+      </div>
+    </dialog>
     <div class="cloud-wrap">
       <canvas id="cloud" class="cloud"></canvas>
       <div id="cloud-tip" class="cloud-tip" hidden></div>

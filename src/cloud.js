@@ -2,6 +2,7 @@
 // Optional overlay: the room's attention (v_most_exposures), sizing each image by its total dwell and scoring
 // each cluster by its attention index. ?test=1 includes test sessions.
 import './style.css';
+import { collect, selected } from './composer.js';
 import { supabase } from './supabase.js';
 import { isTestRun } from './config.js';
 import { loadManifest, tileUrl, byId } from './images.js';
@@ -19,7 +20,8 @@ let layout, atlas, images = {}, items = [];
 let view = { x: 0, y: 0, k: 1 };          // world (0–1) → screen: sx = (x * W) * k + view.x
 let W = 0, H = 0, dpr = 1;
 let hidden = new Set();                   // subcategories switched off
-let showLabels = true, byAttention = false;
+let showLabels = !matchMedia('(max-width: 700px)').matches, byAttention = false;
+$('#show-labels').checked = showLabels;
 let attention = null;                     // Map<id, {dwell, shown, attended}>
 let maxDwell = 1, hover = null;
 
@@ -67,6 +69,12 @@ function draw() {
     g.drawImage(atlas, (it.a % per) * thumb, Math.floor(it.a / per) * thumb, thumb, thumb, sx - s / 2, sy - s / 2, s, s);
   }
   g.globalAlpha = 1;
+  for (const it of items) {
+    if (!selected(it.id) || hidden.has(it.sub)) continue;
+    const [x,y] = toScreen(it), w = sizeOf(it);
+    g.strokeStyle = '#214bff'; g.lineWidth = 2;
+    g.strokeRect(x-w/2-2,y-w/2-2,w+4,w+4);
+  }
   if (hover) {
     const [sx, sy] = toScreen(hover); const s = sizeOf(hover);
     g.strokeStyle = '#111'; g.lineWidth = 2; g.strokeRect(sx - s / 2 - 1, sy - s / 2 - 1, s + 2, s + 2);
@@ -117,7 +125,13 @@ function showTip(it, px, py) {
 // ---- pan & zoom (mouse, touch, pen)
 const pointers = new Map();
 let pinch = null, moved = false;
-canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.offsetX, e.offsetY]); moved = false; });
+let start;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  start = [e.offsetX, e.offsetY];
+  pointers.set(e.pointerId, start);
+  moved = pointers.size > 1;
+});
 canvas.addEventListener('pointermove', (e) => {
   const prev = pointers.get(e.pointerId);
   if (!prev) { if (e.pointerType === 'mouse') showTip(pick(e.offsetX, e.offsetY), e.offsetX, e.offsetY); return; }
@@ -129,12 +143,16 @@ canvas.addEventListener('pointermove', (e) => {
     pinch = d; moved = true; return;
   }
   const dx = e.offsetX - prev[0], dy = e.offsetY - prev[1];
-  if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+  if (Math.hypot(e.offsetX-start[0], e.offsetY-start[1]) > 4) moved = true;
   view.x += dx; view.y += dy; tip.hidden = true; draw();
 });
 const up = (e) => {
   pointers.delete(e.pointerId); pinch = null;
-  if (!moved && e.type === 'pointerup') showTip(pick(e.offsetX, e.offsetY), e.offsetX, e.offsetY);
+  if (!moved && e.button === 0 && e.type === 'pointerup') {
+    const it = pick(e.offsetX, e.offsetY);
+    if (it) collect(images[it.id], draw);
+    showTip(it, e.offsetX, e.offsetY);
+  }
 };
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
