@@ -1,9 +1,23 @@
-// /room: the live projection for the demo. Another window of the same browser runs the grid (/);
-// the grid publishes every step on a BroadcastChannel (broadcast.js) and this page draws it on one
-// canvas: black, white, monospace, hairlines. Sound starts on the first key press or click.
+// /room: the live projection for the demo. A collective attention map of every session, with the
+// visitor in the other window of this browser drawn on top of it as it happens.
 //
-// Keys: F fullscreen · M mute · I images · R reset counters · E end view.
-// Nothing here talks to a server, and nothing here can affect the grid.
+//  · Map: all grid images at their CLIP positions and k-means clusters from /cloud (layout.json),
+//    brightness = the room's attention index, size = the room's total dwell.
+//  · Right: "The forgotten" of every session, each line prefixed by a 4-character session code.
+//  · Bottom: the room's numbers, with ticks for the current visitor. Bottom left: the visitor's grid.
+//  · Statements (Truisms-style) from fixed templates with live numbers (roomStatements.js).
+//
+// The visitor arrives through the BroadcastChannel (broadcast.js): instantly, no server. Other
+// sessions arrive by polling the read-only view v_most_exposures every 5 s (roomData.js). If the
+// database can't be reached the page carries on with the live visitor only.
+//
+// Keys: F fullscreen · M mute · I images · W warp · S statements · R reset · E end view.
+// Nothing here writes anywhere, and nothing here can affect the grid.
+
+import { createCollective, POLL_MS } from './roomData.js';
+import { loadManifest, tileUrl, byId } from './images.js';
+import { imageLabel } from './imageLabel.js';
+import { youStatements, roomStatements, pickStatement, lossEvent, endEvents, LOSS_STEPS } from './roomStatements.js';
 
 const CHANNEL = 'attention-room';
 const FONT = '"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace';
@@ -11,36 +25,51 @@ const ACCENT = '#ff3b1f';                      // the one accent: the newest los
 const SUBS = ['art_historic', 'art_modern', 'news', 'ads'];
 const PITCH = { art_historic: 220, art_modern: 330, news: 440, ads: 660 };
 const BURST_MS = 420;                          // a tile collapsing into lines and noise
-const MAX_FLASHES = 3;                         // per second, everything counted together
+const MAX_FLASHES = 3;                         // per second, everything bright counted together
 const END_FADE_MS = 1200;
-const MASTER = 0.5, TONE = 0.16, CLICK = 0.35;
+const MASTER = 0.5, TONE = 0.16, CLICK = 0.35, TICK = 0.035;
+const WARP_TAU = 2600;                         // ms: how slowly points move in and out of warp
+const PULSE_MS = 800;
+const params = new URLSearchParams(location.search);
+const ST_EVERY = Math.max(4, Number(params.get('every')) || 9) * 1000;
+const ST_IN = 300, ST_HOLD = 3000, ST_OUT = 600, ST_GAP = 4000, ST_REPEAT = 60000;
 
 const cv = document.getElementById('room');
 const g = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1, u = 1, L = null;
 
-// ---------------------------------------------------------------- state
+// ---------------------------------------------------------------- state: the visitor (live)
 
-const fresh = (t0 = 0) => ({ t0, seen: 0, kept: 0, lost: 0, shownBy: {}, dwellBy: {} });
+const fresh = (t0 = 0) => ({ t0, seen: 0, kept: 0, lost: 0, lostUnseen: 0, shownBy: {}, dwellBy: {}, lastLook: {}, longest: null, steps: new Set() });
 const S = {
   live: false, everLive: false, paused: false, rows: 3, cols: 6, inputMode: null,
+  sk: null, code: '····', saving: true,
   clock: { ts: 0, at: performance.now() },     // the grid's session clock (ms), as of room time `at`
-  slots: [], c: fresh(), forgotten: [], lastLossAt: -1e9,
-  images: new Map(),                           // image_id → {title, subcategory, src}
-  keptIds: new Set(),
-  showThumbs: true,
-  end: { on: false, since: 0, mix: 0, summary: null },
-  most: null, mostImg: null, mostComp: null, mostCaption: '',
+  slots: [], c: fresh(), keptIds: new Set(), seenIds: new Set(),
+  showThumbs: true, warp: false,
+  end: { on: false, mix: 0, summary: null },
+  most: null, mostImg: null, mostComp: null, mostCaption: '', roomComp: null, roomCompBusy: false,
 };
-const emptySlot = () => ({ state: 'empty', image_id: null, title: '', sub: '', src: null, attendTs: null, dwell: 0, kept: false, fill: 0, tau: 120, fadeAt: 0, fadeMs: 4000, burst: null, label: null });
-
+const emptySlot = () => ({ state: 'empty', image_id: null, title: '', sub: '', src: null, attendTs: null, dwell: 0, kept: false, fill: 0, tau: 120, fadeAt: 0, fadeMs: 4000, burst: null, lastPulse: 0 });
 function ensureSlots(n) { while (S.slots.length < n) S.slots.push(emptySlot()); }
-function sessionNow() {
-  return (S.live && !S.paused) ? S.clock.ts + (performance.now() - S.clock.at) : S.clock.ts;
-}
+function sessionNow() { return (S.live && !S.paused) ? S.clock.ts + (performance.now() - S.clock.at) : S.clock.ts; }
 function tick(ts) { if (typeof ts === 'number') S.clock = { ts, at: performance.now() }; }
+const codeOf = (sk) => String(sk || '').slice(0, 4) || '····';
 
-// At most MAX_FLASHES bright onsets a second; past that, changes are drawn slowly and dimmer.
+// ---------------------------------------------------------------- state: the room (collective)
+
+let images = {};                 // manifest by id
+let layout = null, items = [], itemById = new Map(), greyAtlas = null;
+let C = null;                    // createCollective(...)
+let order = [], orderAgg = null; // draw order (small first), recomputed when the data changes
+const forgotten = [];            // {code, wall, sub, title, dwell, text}
+const listed = new Set();        // `${session_key}|${image_id}` already in the forgotten list
+let lastLossAt = -1e9;
+const pulses = [];               // {id, at, k, kind}
+const queue = [];                // {at, fn}: animations released over the poll interval
+const dim = new Map();           // image id → steps dimmed by the visitor's losses
+
+// At most MAX_FLASHES bright onsets a second; past that, changes are drawn dimmer and slower.
 const flashes = [];
 function allowFlash(now) {
   while (flashes.length && now - flashes[0] > 1000) flashes.shift();
@@ -58,19 +87,23 @@ function onMessage(m) {
     case 'session_start':
       S.live = true; S.everLive = true; S.paused = false;
       S.rows = m.rows || 3; S.cols = m.cols || 6; S.inputMode = null;
+      S.sk = null; S.code = '····';
       S.slots = []; ensureSlots(S.rows * S.cols);
-      S.c = fresh(m.ts || 0); S.forgotten = []; S.keptIds = new Set(); S.images.clear();
+      S.c = fresh(m.ts || 0); S.keptIds = new Set(); S.seenIds = new Set(); dim.clear();
       S.most = S.mostImg = S.mostComp = null; S.mostCaption = '';
-      S.end = { on: false, since: now, mix: S.end.mix, summary: null };
-      tick(m.ts); stopAllTones(); layout();
+      S.end = { on: false, mix: S.end.mix, summary: null };
+      tick(m.ts); stopAllTones(); layoutAll();
       break;
-    case 'meta': S.inputMode = m.input_mode || null; break;
+    case 'meta':
+      S.inputMode = m.input_mode || null; S.saving = m.saving !== false;
+      if (m.session_key) { S.sk = m.session_key; S.code = codeOf(m.session_key); }
+      break;
     case 'state': catchUp(m); break;
     case 'shown': {
       tick(m.ts); ensureSlots(m.slot + 1);
-      const s = Object.assign(S.slots[m.slot], emptySlot(), { state: 'shown', image_id: m.image_id, title: m.title || '', sub: m.subcategory || '', src: m.src });
-      s.burst = null;
-      S.images.set(m.image_id, { title: s.title, subcategory: s.sub, src: s.src });
+      const img = images[m.image_id];
+      const s = Object.assign(S.slots[m.slot], emptySlot(), { state: 'shown', image_id: m.image_id, title: img ? imageLabel(img) : (m.title || ''), sub: m.subcategory || '', src: m.src });
+      S.seenIds.add(m.image_id);
       S.c.seen++; S.c.shownBy[s.sub] = (S.c.shownBy[s.sub] || 0) + 1;
       if (s.src) thumb(s.src);
       break;
@@ -79,7 +112,10 @@ function onMessage(m) {
       tick(m.ts); ensureSlots(m.slot + 1);
       const s = S.slots[m.slot];
       s.state = 'attended'; s.attendTs = m.ts; s.fadeAt = 0;
-      s.tau = allowFlash(now) ? 70 : 450;
+      const bright = allowFlash(now);
+      s.tau = bright ? 70 : 450;
+      s.lastPulse = now;
+      pulses.push({ id: s.image_id, at: now, k: bright ? 1 : 0.5, kind: 'pulse' });
       toneOn(m.slot, s.sub || m.subcategory);
       break;
     }
@@ -88,10 +124,15 @@ function onMessage(m) {
       const s = S.slots[m.slot];
       const sub = s.sub || m.subcategory;
       S.c.dwellBy[sub] = (S.c.dwellBy[sub] || 0) + (m.dur || 0);
+      S.c.lastLook[sub] = m.ts;
       s.dwell = m.total_dwell_ms ?? s.dwell; s.attendTs = null;
       if (s.state === 'attended') s.state = 'shown';
       s.tau = Math.max(180, s.tau);
-      if (m.kept && !s.kept) { s.kept = true; S.c.kept++; S.keptIds.add(m.image_id); }
+      if (!S.c.longest || s.dwell > S.c.longest.ms) S.c.longest = { id: m.image_id, ms: s.dwell };
+      if (m.kept && !s.kept) {
+        s.kept = true; S.c.kept++; S.keptIds.add(m.image_id);
+        mine(m.image_id, s.dwell, true);
+      }
       toneOff(m.slot);
       break;
     }
@@ -105,14 +146,19 @@ function onMessage(m) {
       tick(m.ts); ensureSlots(m.slot + 1);
       const s = S.slots[m.slot];
       toneOff(m.slot);
-      s.burst = makeBurst(now, allowFlash(now));
-      s.state = 'empty'; s.image_id = null; s.attendTs = null; s.fill = 0; s.label = null;
+      const bright = allowFlash(now);
+      s.burst = makeBurst(now, bright);
+      const id = m.image_id;
+      s.state = 'empty'; s.image_id = null; s.attendTs = null; s.fill = 0;
       click();
+      mine(id, m.total_dwell_ms || 0, !!m.kept);
       if (!m.kept) {
         S.c.lost++;
-        S.forgotten.unshift({ wall: m.wall || Date.now(), sub: m.subcategory || '', title: m.title || m.image_id || '', dwell: Math.round(m.total_dwell_ms || 0), text: null });
-        if (S.forgotten.length > 400) S.forgotten.length = 400;
-        S.lastLossAt = now;
+        if (!(m.total_dwell_ms > 0)) S.c.lostUnseen++;
+        dim.set(id, Math.min(3, (dim.get(id) || 0) + 1));
+        pulses.push({ id, at: now, k: bright ? 1 : 0, kind: 'flicker' });
+        addForgotten({ session_key: S.sk || 'live', image_id: id, total_dwell_ms: m.total_dwell_ms || 0 }, Date.now(), true);
+        if (LOSS_STEPS.includes(S.c.lost) && !S.c.steps.has(S.c.lost)) { S.c.steps.add(S.c.lost); stEvent(lossEvent(S.c.lost)); }
       }
       break;
     }
@@ -121,15 +167,30 @@ function onMessage(m) {
     case 'session_end': {
       tick(m.ts); S.live = false; S.paused = false; stopAllTones();
       const ex = Array.isArray(m.exposures) ? m.exposures : [];
-      const kept = ex.filter((e) => e.kept).map((e) => e.image_id);
+      const per = new Map();
+      for (const e of ex) {
+        const a = per.get(e.image_id) || { dwell: 0, kept: false };
+        a.dwell += e.total_dwell_ms || 0; a.kept ||= !!e.kept;
+        per.set(e.image_id, a);
+      }
+      for (const [id, a] of per) mine(id, a.dwell, a.kept);
+      const kept = [...per].filter(([, a]) => a.kept).map(([id]) => id);
       kept.forEach((id) => S.keptIds.add(id));
-      S.end.summary = { durationMs: m.ts, seen: ex.length || S.c.seen, kept: [...new Set(kept)], lost: S.c.lost };
+      S.end.summary = { durationMs: m.ts, seen: ex.length || S.c.seen, kept, lost: S.c.lost };
+      endEvents({ kept: kept.length, lost: S.c.lost }, roomFacts()).forEach(stEvent);
       openEnd(true);
       break;
     }
     case 'most': S.most = m.most || null; if (S.most) loadMost(S.most); break;
     default: break;
   }
+}
+
+// The visitor's own rows go into the room's data at once (the database would add them later, or never
+// with ?save=0); they share the visitor's session_key, so nothing is counted twice.
+function mine(imageId, dwell, kept) {
+  if (!C || !imageId) return;
+  C.upsert({ session_key: S.sk || 'live', image_id: imageId, total_dwell_ms: dwell, attended: kept, started_at: null });
 }
 
 // A /room opened mid-session asks the grid for the board as it is now.
@@ -146,27 +207,154 @@ function catchUp(m) {
     S.c.shownBy[k] = (S.c.shownBy[k] || 0) + 1;
     S.c.dwellBy[k] = (S.c.dwellBy[k] || 0) + (e.total_dwell_ms || 0);
     if (e.kept) { S.c.kept++; S.keptIds.add(e.image_id); }
-    else if (e.outcome === 'faded') S.c.lost++;
+    else if (e.outcome === 'faded') { S.c.lost++; if (!(e.total_dwell_ms > 0)) S.c.lostUnseen++; }
+    if (!S.c.longest || e.total_dwell_ms > S.c.longest.ms) S.c.longest = { id: e.image_id, ms: e.total_dwell_ms || 0 };
   }
+  LOSS_STEPS.filter((n) => n <= S.c.lost).forEach((n) => S.c.steps.add(n));
   for (const t of m.tiles || []) {
     if (t.slot == null || !t.image_id || t.state === 'empty' || t.state === 'gone') continue;
     ensureSlots(t.slot + 1);
-    const s = Object.assign(S.slots[t.slot], emptySlot(), { image_id: t.image_id, title: t.title || '', sub: t.subcategory || '', src: t.src });
+    const img = images[t.image_id];
+    const s = Object.assign(S.slots[t.slot], emptySlot(), { image_id: t.image_id, title: img ? imageLabel(img) : (t.title || ''), sub: t.subcategory || '', src: t.src });
     s.state = t.state === 'fading' ? 'fading' : t.attended_since != null ? 'attended' : 'shown';
     if (s.state === 'fading') s.fadeAt = performance.now();
     if (s.state === 'attended') { s.attendTs = t.attended_since; toneOn(t.slot, s.sub); }
     const e = (m.exposures || []).find((x) => x.image_id === t.image_id && !x.outcome);
     if (e) { s.dwell = e.total_dwell_ms || 0; s.kept = !!e.kept; }
-    S.images.set(t.image_id, { title: s.title, subcategory: s.sub, src: s.src });
     if (s.src) thumb(s.src);
   }
-  layout();
+  layoutAll();
+}
+
+// ---------------------------------------------------------------- the room: polls
+
+function addForgotten(row, wall, fromVisitor = false) {
+  const k = row.session_key + '|' + row.image_id;
+  if (listed.has(k)) return false;
+  listed.add(k);
+  const img = images[row.image_id];
+  forgotten.unshift({ code: fromVisitor ? S.code : codeOf(row.session_key), wall, sub: img?.subcategory || '', title: img ? imageLabel(img) : 'Untitled', dwell: Math.round(row.total_dwell_ms || 0), text: null, you: fromVisitor });
+  if (forgotten.length > 400) forgotten.length = 400;
+  lastLossAt = performance.now();
+  return true;
+}
+
+// Changes from other sessions: released one by one over the poll interval, never all at once.
+function onPoll(changes) {
+  const others = changes.filter((c) => c.row.session_key !== S.sk && c.row.session_key !== 'live');
+  if (!others.length) return;
+  const now = performance.now(), span = Math.max(1000, POLL_MS - 1000);
+  others.forEach((c, i) => {
+    queue.push({
+      at: now + (i * span) / others.length,
+      fn: (t) => {
+        if (c.gained > 0 || c.row.attended) pulses.push({ id: c.row.image_id, at: t, k: allowFlash(t) ? 0.9 : 0.4, kind: 'pulse' });
+        if (c.lostNow) addForgotten(c.row, Date.now());
+        if (i < 10) soundTick();
+      },
+    });
+  });
+}
+
+function seedForgotten() {
+  const lost = C.rows().filter((r) => !r.attended).sort((a, b) => String(a.started_at || '').localeCompare(String(b.started_at || '')));
+  for (const r of lost.slice(-300)) addForgotten(r, r.started_at ? Date.parse(r.started_at) : Date.now());
+  lastLossAt = -1e9;
+}
+
+function roomFacts() {
+  if (!C) return null;
+  const A = C.aggregates();
+  let worst = null;
+  A.clusterIdx.forEach((v, i) => { if (v != null && (!worst || v < worst.idx)) worst = { idx: v, label: String(layout.clusters[i]?.label || '').toUpperCase() }; });
+  return { sessions: A.sessions, keptTotal: A.kept, lostTotal: A.lost, neverLooked: A.neverLooked, index: A.index, worstCluster: worst, avgMs: A.avgMs };
+}
+
+function youFacts() {
+  const sNow = sessionNow();
+  const dwellBy = { ...S.c.dwellBy }, since = {};
+  for (const s of S.slots) if (s.state === 'attended' && s.attendTs != null) dwellBy[s.sub] = (dwellBy[s.sub] || 0) + Math.max(0, sNow - s.attendTs);
+  for (const k of Object.keys(S.c.shownBy)) {
+    const looking = S.slots.some((s) => s.state === 'attended' && s.sub === k);
+    since[k] = looking ? 0 : sNow - (S.c.lastLook[k] ?? S.c.t0);
+  }
+  const longest = S.c.longest && images[S.c.longest.id] ? { img: images[S.c.longest.id], ms: S.c.longest.ms } : null;
+  const idx = visitorIndex();
+  return { active: S.live, elapsedMs: sNow - S.c.t0, lost: S.c.lost, lostUnseen: S.c.lostUnseen, dwellBy, shownBy: S.c.shownBy, sinceLookBy: since, longest, index: Object.fromEntries(idx.map((r) => [r.k, r.idx])) };
+}
+
+function visitorIndex() {
+  const sNow = sessionNow();
+  const dwell = { ...S.c.dwellBy };
+  for (const s of S.slots) if (s.state === 'attended' && s.attendTs != null) dwell[s.sub] = (dwell[s.sub] || 0) + Math.max(0, sNow - s.attendTs);
+  const tD = SUBS.reduce((a, k) => a + (dwell[k] || 0), 0), tS = SUBS.reduce((a, k) => a + (S.c.shownBy[k] || 0), 0);
+  return SUBS.map((k) => {
+    const att = tD ? (dwell[k] || 0) / tD : 0, app = tS ? (S.c.shownBy[k] || 0) / tS : 0;
+    return { k, idx: tD && app ? att / app : null };
+  });
+}
+
+// ---------------------------------------------------------------- statements
+
+const ST = { on: true, cur: null, start: 0, lastStart: -1e9, nextAt: performance.now() + 5000, lastWho: null, lastShown: new Map(), events: [] };
+function stEvent(s) { if (ST.on) ST.events.push(s); }
+function stShow(s, now) {
+  ST.cur = s; ST.start = now; ST.lastStart = now; ST.lastWho = s.who; ST.lastShown.set(s.id, now);
+  ST.nextAt = now + ST_EVERY;
+}
+function stUpdate(now) {
+  if (ST.cur && now - ST.start > ST_IN + ST_HOLD + ST_OUT) ST.cur = null;
+  if (ST.cur || !ST.on || now - ST.lastStart < ST_GAP) return;
+  if (ST.events.length) { stShow(ST.events.shift(), now); return; }
+  if (now < ST.nextAt) return;
+  let s = null;
+  try {
+    const room = roomFacts();
+    s = pickStatement({ you: youStatements(youFacts(), room), room: roomStatements(room), lastWho: ST.lastWho, lastShown: ST.lastShown, now, repeatMs: ST_REPEAT });
+  } catch (e) { console.warn('room: statement', e); }
+  if (s) stShow(s, now); else ST.nextAt = now + 2000;
+}
+function stAlpha(now) {
+  if (!ST.cur) return 0;
+  const t = now - ST.start;
+  if (t < ST_IN) return t / ST_IN;
+  if (t < ST_IN + ST_HOLD) return 1;
+  return Math.max(0, 1 - (t - ST_IN - ST_HOLD) / ST_OUT);
+}
+function drawStatement(now, a) {
+  if (!ST.cur || a <= 0) return;
+  const x = Math.round(W * 0.07), maxW = W * 0.86;
+  let size = H * 0.095, lines;
+  for (;;) {
+    g.font = `700 ${size}px ${FONT}`; spacing(-0.01);
+    lines = wrap(ST.cur.text, maxW);
+    if (lines.length <= 2 || size < H * 0.045) break;
+    size *= 0.92;
+  }
+  lines = lines.slice(0, 2);
+  const lh = size * 1.08, blockH = lines.length * lh;
+  const y0 = H * 0.47 - blockH / 2;
+  text(ST.cur.who, x + 4 * u, y0 - 18 * u, { size: 14, weight: 500, track: 0.24, alpha: a * 0.8, raw: true });
+  g.globalAlpha = a; g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'top';
+  g.font = `700 ${size}px ${FONT}`; spacing(-0.01);
+  lines.forEach((ln, i) => g.fillText(ln, x, y0 + i * lh));
+  spacing(0);
+}
+function wrap(str, maxW) {
+  const words = String(str).split(/\s+/), out = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (g.measureText(t).width <= maxW || !cur) cur = t; else { out.push(cur); cur = w; }
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 // ---------------------------------------------------------------- images (greyscale, high contrast)
 
-const thumbs = new Map();   // src → {c: canvas|null}
-function thumb(src, size = 256) {
+const thumbs = new Map();   // src|size → {c: canvas|null}
+function thumb(src, size = 192) {
   const key = src + '|' + size;
   let t = thumbs.get(key);
   if (t) return t.c;
@@ -179,35 +367,47 @@ function thumb(src, size = 256) {
   img.src = src;
   return null;
 }
-function grey(source, size) {
+function grey(source, size, { square = true, w: ow, h: oh } = {}) {
   const sw = source.naturalWidth || source.width, sh = source.naturalHeight || source.height;
-  const k = Math.min(sw, sh);
   const c = document.createElement('canvas');
-  c.width = c.height = size;
   const x = c.getContext('2d', { willReadFrequently: true });
-  x.drawImage(source, (sw - k) / 2, (sh - k) / 2, k, k, 0, 0, size, size);
+  if (square) {
+    const k = Math.min(sw, sh);
+    c.width = c.height = size;
+    x.drawImage(source, (sw - k) / 2, (sh - k) / 2, k, k, 0, 0, size, size);
+  } else {
+    c.width = ow || sw; c.height = oh || sh;
+    x.drawImage(source, 0, 0, c.width, c.height);
+  }
   try {
-    const d = x.getImageData(0, 0, size, size), p = d.data;
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
     for (let i = 0; i < p.length; i += 4) {
       let v = 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
       v = (v - 128) * 1.55 + 128;
-      v = v < 0 ? 0 : v > 255 ? 255 : v;
-      p[i] = p[i + 1] = p[i + 2] = v;
+      p[i] = p[i + 1] = p[i + 2] = v < 0 ? 0 : v > 255 ? 255 : v;
     }
     x.putImageData(d, 0, 0);
   } catch {
-    // Images from another host without CORS: fall back to the browser's filter.
-    x.clearRect(0, 0, size, size);
+    // Images from another host without CORS: the browser's filter instead.
+    x.clearRect(0, 0, c.width, c.height);
     x.filter = 'grayscale(1) contrast(1.55)';
-    x.drawImage(source, (sw - k) / 2, (sh - k) / 2, k, k, 0, 0, size, size);
+    if (square) { const k = Math.min(sw, sh); x.drawImage(source, (sw - k) / 2, (sh - k) / 2, k, k, 0, 0, size, size); }
+    else x.drawImage(source, 0, 0, c.width, c.height);
   }
   return c;
 }
 
+let mostCtx = null;
+async function mostTools() {
+  return (mostCtx ||= (async () => {
+    const MV = await import('./mostView.js');
+    const all = await MV.allImagesById(Object.values(images));
+    return { MV, all };
+  })());
+}
 async function loadMost(most) {
   try {
-    const [MV, IM] = await Promise.all([import('./mostView.js'), import('./images.js')]);
-    const all = await MV.allImagesById(await IM.loadManifest());
+    const { MV, all } = await mostTools();
     const img = all[most.most_image_id];
     if (img) {
       const el = new Image();
@@ -215,7 +415,7 @@ async function loadMost(most) {
       el.src = MV.imageUrl(img);
       await el.decode();
       S.mostImg = grey(el, 900);
-      S.mostCaption = MV.shortCaption(img);
+      S.mostCaption = imageLabel(img);
     }
     if (most.most_composite) {
       const c = MV.compositeCanvas(most.most_composite, all, { pixelRatio: 1 });
@@ -223,6 +423,27 @@ async function loadMost(most) {
       S.mostComp = grey(c, 900);
     }
   } catch (e) { console.warn('room: the most could not be shown', e); }
+}
+// The room's composite (or most), for the end view; computed in this browser from the same rows.
+async function loadRoomMost() {
+  if (S.roomCompBusy || !C || C.aggregates().sessions < 1) return;
+  S.roomCompBusy = true;
+  try {
+    const [{ MV, all }, { computeRoomMost }] = await Promise.all([mostTools(), import('./most.js')]);
+    const ctx = await MV.loadMostContext();
+    if (!ctx) return;
+    const most = computeRoomMost(C.rows(), ctx, {});
+    if (!most) return;
+    if (most.most_composite) {
+      const c = MV.compositeCanvas(most.most_composite, all, { pixelRatio: 1 });
+      await c.ready;
+      S.roomComp = { c: grey(c, 900), label: "THE ROOM'S COMPOSITE", cap: `real fragments of what ${C.aggregates().sessions} sessions kept` };
+    } else if (all[most.most_image_id]) {
+      const el = new Image(); el.crossOrigin = 'anonymous'; el.src = MV.imageUrl(all[most.most_image_id]); await el.decode();
+      S.roomComp = { c: grey(el, 900), label: "THE ROOM'S MOST", cap: imageLabel(all[most.most_image_id]) };
+    }
+  } catch (e) { console.warn('room: the room\'s most could not be shown', e); }
+  finally { S.roomCompBusy = false; }
 }
 
 // ---------------------------------------------------------------- sound
@@ -253,7 +474,7 @@ function toneOn(slot, sub) {
     o.type = 'sine';
     o.frequency.value = PITCH[sub] || 550;
     gn.gain.setValueAtTime(0, t);
-    gn.gain.setTargetAtTime(TONE, t, 0.05);       // short fade in
+    gn.gain.setTargetAtTime(TONE, t, 0.05);
     o.connect(gn).connect(A.master);
     o.start(t);
     A.voices.set(slot, { o, gn });
@@ -267,7 +488,7 @@ function toneOff(slot) {
     const t = A.ctx.currentTime;
     v.gn.gain.cancelScheduledValues(t);
     v.gn.gain.setValueAtTime(v.gn.gain.value, t);
-    v.gn.gain.setTargetAtTime(0, t, 0.08);         // short fade out
+    v.gn.gain.setTargetAtTime(0, t, 0.08);
     v.o.stop(t + 0.6);
   } catch { /* ignore */ }
 }
@@ -279,9 +500,21 @@ function click() {
     s.buffer = A.noise;
     hp.type = 'highpass'; hp.frequency.value = 1800;
     gn.gain.setValueAtTime(CLICK, t);
-    gn.gain.exponentialRampToValueAtTime(0.001, t + 0.03);   // ~30 ms
+    gn.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
     s.connect(hp).connect(gn).connect(A.master);
     s.start(t); s.stop(t + 0.04);
+  } catch { /* ignore */ }
+}
+// Another session's change: a very quiet, very short tick.
+function soundTick() {
+  if (!A.ctx) return;
+  try {
+    const t = A.ctx.currentTime, o = A.ctx.createOscillator(), gn = A.ctx.createGain();
+    o.type = 'sine'; o.frequency.value = 2400 + Math.random() * 400;
+    gn.gain.setValueAtTime(TICK, t);
+    gn.gain.exponentialRampToValueAtTime(0.0005, t + 0.015);
+    o.connect(gn).connect(A.master);
+    o.start(t); o.stop(t + 0.02);
   } catch { /* ignore */ }
 }
 function toggleMute() {
@@ -289,15 +522,15 @@ function toggleMute() {
   if (A.ctx) A.master.gain.setTargetAtTime(A.muted ? 0 : MASTER, A.ctx.currentTime, 0.05);
 }
 
-// ---------------------------------------------------------------- the burst
+// ---------------------------------------------------------------- the burst (a lost tile)
 
 function makeBurst(now, bright) {
-  // Fixed bars and grains, generated once: they collapse and drift, they do not strobe.
+  // Fixed bars and grains, generated once: they collapse and drift, they don't strobe.
   let r = (Math.random() * 2 ** 31) | 0;
   const rnd = () => ((r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const bars = [], grains = [];
-  for (let i = 0; i < 46; i++) bars.push({ x: rnd(), w: rnd() < 0.7 ? 1 : 1 + Math.floor(rnd() * 5), h: 0.4 + rnd() * 0.6, d: rnd() * 0.35 });
-  for (let i = 0; i < 140; i++) grains.push({ x: rnd(), y: rnd(), vx: (rnd() - 0.5) * 0.5, vy: (rnd() - 0.5) * 0.5, s: rnd() < 0.8 ? 1 : 2 });
+  for (let i = 0; i < 30; i++) bars.push({ x: rnd(), w: rnd() < 0.7 ? 1 : 1 + Math.floor(rnd() * 3), h: 0.4 + rnd() * 0.6, d: rnd() * 0.35 });
+  for (let i = 0; i < 60; i++) grains.push({ x: rnd(), y: rnd(), vx: (rnd() - 0.5) * 0.5, vy: (rnd() - 0.5) * 0.5 });
   return { at: now, k: bright ? 1 : 0.4, bars, grains };
 }
 function drawBurst(b, x, y, s, now) {
@@ -311,30 +544,39 @@ function drawBurst(b, x, y, s, now) {
     const q = Math.min(1, Math.max(0, (p - bar.d) / (1 - bar.d)));
     const h = s * bar.h * (1 - q) * (1 - q);
     if (h < 0.5) continue;
-    g.globalAlpha = b.k * (1 - q);
-    g.fillRect(Math.round(x + bar.x * s), cy - h / 2, bar.w * u, h);
+    g.globalAlpha = fadeAll * b.k * (1 - q);
+    g.fillRect(Math.round(x + bar.x * s), cy - h / 2, bar.w, h);
   }
-  g.globalAlpha = b.k * (1 - p) * 0.9;
+  g.globalAlpha = fadeAll * b.k * (1 - p) * 0.9;
   const t = p * BURST_MS / 1000;
-  for (const gr of b.grains) {
-    g.fillRect(x + (gr.x + gr.vx * t) * s, y + (gr.y + gr.vy * t) * s, gr.s * u, gr.s * u);
-  }
-  g.globalAlpha = b.k * (1 - p);
-  g.fillRect(x, Math.round(cy), s * (1 - p), 1);
+  for (const gr of b.grains) g.fillRect(x + (gr.x + gr.vx * t) * s, y + (gr.y + gr.vy * t) * s, 1, 1);
   g.restore();
   return true;
 }
 
 // ---------------------------------------------------------------- layout and type
 
+let fadeAll = 1;   // multiplies every alpha: dimming behind statements, cross-fade to the end view
 function font(px, weight = 400) { g.font = `${weight} ${Math.round(px * u * 10) / 10}px ${FONT}`; }
 function spacing(em) { if ('letterSpacing' in g) g.letterSpacing = `${em}em`; }
-function fit(text, maxW) {
-  text = String(text ?? '');
-  if (g.measureText(text).width <= maxW) return text;
-  let lo = 0, hi = text.length;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (g.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid; else hi = mid - 1; }
-  return text.slice(0, lo) + '…';
+function text(str, x, y, { size = 12, weight = 400, alpha = 1, color = '#fff', align = 'left', base = 'alphabetic', track = 0, raw = false } = {}) {
+  font(size, weight); spacing(track);
+  g.globalAlpha = alpha * (raw ? 1 : fadeAll); g.fillStyle = color; g.textAlign = align; g.textBaseline = base;
+  g.fillText(str, x, y);
+  spacing(0);
+}
+function hair(x0, y0, x1, y1, alpha = 1, dash = null) {
+  g.globalAlpha = alpha * fadeAll; g.strokeStyle = '#fff'; g.lineWidth = 1;
+  g.setLineDash(dash || []);
+  g.beginPath(); g.moveTo(Math.round(x0) + 0.5, Math.round(y0) + 0.5); g.lineTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5); g.stroke();
+  g.setLineDash([]);
+}
+function fit(str, maxW) {
+  str = String(str ?? '');
+  if (g.measureText(str).width <= maxW) return str;
+  let lo = 0, hi = str.length;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (g.measureText(str.slice(0, mid) + '…').width <= maxW) lo = mid; else hi = mid - 1; }
+  return str.slice(0, lo) + '…';
 }
 const pad2 = (n) => String(n).padStart(2, '0');
 const pad3 = (n) => String(n).padStart(3, '0');
@@ -345,26 +587,30 @@ function clockText(ms) {
 }
 function wallText(t) { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`; }
 const SUB = (s) => String(s || '').toUpperCase();
+const num = (n) => Math.round(n || 0).toLocaleString('en-US');
 
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   u = Math.min(W / 1920, H / 1080);
-  layout();
+  layoutAll();
 }
-function layout() {
+function layoutAll() {
   if (!W) return;
-  const m = 48 * u, top = m + 52 * u, barH = 176 * u;
-  const colW = Math.round(W * 0.31);
-  const colX = W - m - colW;
-  const gx0 = m, gx1 = colX - 56 * u, gy0 = top, gy1 = H - m - barH - 36 * u;
-  const gap = 10 * u, rows = S.rows, cols = S.cols;
-  const cell = Math.floor(Math.min((gx1 - gx0 - gap * (cols - 1)) / cols, (gy1 - gy0 - gap * (rows - 1)) / rows));
-  const gw = cell * cols + gap * (cols - 1), gh = cell * rows + gap * (rows - 1);
-  L = { m, top, barH, colW, colX, cell, gap, gx: Math.round(gx0), gy: Math.round(gy0 + (gy1 - gy0 - gh) / 2), gw, gh, listY0: top, listY1: H - m - barH - 24 * u, barY: H - m - barH };
-  for (const f of S.forgotten) f.text = null;
-  for (const s of S.slots) s.label = null;
+  const m = 40 * u, top = m + 64 * u, barH = 150 * u, barY = H - m - barH;
+  const colW = Math.round(W * 0.29), colX = W - m - colW;
+  const rx0 = m, rx1 = colX - 40 * u, ry0 = top, ry1 = barY - 28 * u;
+  const side = Math.min(rx1 - rx0, ry1 - ry0) * 0.95;
+  const cell = Math.round(34 * u), gap = Math.round(4 * u);
+  const iw = S.cols * cell + (S.cols - 1) * gap, ih = S.rows * cell + (S.rows - 1) * gap;
+  L = {
+    m, top, barH, barY, colW, colX,
+    mapX: rx0 + (rx1 - rx0 - side) / 2, mapY: ry0 + (ry1 - ry0 - side) / 2, side,
+    cell, gap, ix: m, iy: Math.round(ry1 - ih), iw, ih,
+    listY0: top, listY1: barY - 24 * u,
+  };
+  for (const f of forgotten) f.text = null;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -372,235 +618,313 @@ function layout() {
 let lastFrame = performance.now();
 function frame(now) {
   const dt = Math.min(100, now - lastFrame); lastFrame = now;
-  g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  if (!L) layout();
-  const target = S.end.on ? 1 : 0;
-  S.end.mix += (target - S.end.mix) * Math.min(1, dt / (END_FADE_MS / 4));
-  if (Math.abs(S.end.mix - target) < 0.002) S.end.mix = target;
-  if (S.end.mix < 1) { g.globalAlpha = 1; drawLive(now, dt, 1 - S.end.mix); }
-  if (S.end.mix > 0) drawEnd(now, S.end.mix);
+  try {
+    while (queue.length && queue[0].at <= now) queue.shift().fn(now);
+    stUpdate(now);
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    if (!L) layoutAll();
+    const target = S.end.on ? 1 : 0;
+    S.end.mix += (target - S.end.mix) * Math.min(1, dt / (END_FADE_MS / 4));
+    if (Math.abs(S.end.mix - target) < 0.002) S.end.mix = target;
+    const sa = stAlpha(now), behind = 1 - 0.7 * sa;   // the map dims to 30 % under a statement
+    if (S.end.mix < 1) drawLive(now, dt, (1 - S.end.mix) * behind);
+    else stepWarp(dt);
+    if (S.end.mix > 0) drawEnd(now, S.end.mix * behind);
+    drawStatement(now, sa);
+  } catch (e) { console.warn('room: frame', e); }
   requestAnimationFrame(frame);
-}
-
-function text(str, x, y, { size = 12, weight = 400, alpha = 1, color = '#fff', align = 'left', base = 'alphabetic', track = 0 } = {}) {
-  font(size, weight); spacing(track);
-  g.globalAlpha = alpha * fadeAll; g.fillStyle = color; g.textAlign = align; g.textBaseline = base;
-  g.fillText(str, x, y);
-  spacing(0);
-}
-let fadeAll = 1;   // multiplies every alpha: the cross-fade between live and end views
-
-function hair(x0, y0, x1, y1, alpha = 1, dash = null) {
-  g.globalAlpha = alpha * fadeAll; g.strokeStyle = '#fff'; g.lineWidth = 1;
-  g.setLineDash(dash || []);
-  g.beginPath(); g.moveTo(Math.round(x0) + 0.5, Math.round(y0) + 0.5); g.lineTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5); g.stroke();
-  g.setLineDash([]);
 }
 
 function drawLive(now, dt, alpha) {
   fadeAll = alpha;
   const { m } = L;
+  stepWarp(dt);
+  drawMap(now);
+  drawInset(now, dt);
+  drawLinks(now);
+  drawForgotten(now);
+  drawBar();
+
   // header
   text('ATTENTION GRID', m, m + 14 * u, { size: 13, weight: 500, track: 0.2 });
   text('/ ROOM', m + 190 * u, m + 14 * u, { size: 13, alpha: 0.5, track: 0.2 });
-  let status;
-  if (typeof BroadcastChannel === 'undefined') status = 'THIS BROWSER CANNOT RECEIVE THE LIVE FEED';
-  else if (!S.everLive) status = 'WAITING FOR A SESSION · OPEN / IN ANOTHER WINDOW OF THIS BROWSER';
-  else if (!S.live) status = 'SESSION ENDED';
-  else status = (S.paused ? 'PAUSED' : 'LIVE') + ' · ' + (S.inputMode ? S.inputMode.toUpperCase() : 'INPUT …') + ` · ${S.rows}×${S.cols}`;
-  const snd = !A.ctx ? 'SOUND: PRESS ANY KEY' : A.muted ? 'SOUND: MUTED' : 'SOUND: ON';
-  text(status, W - m, m + 14 * u, { size: 12, align: 'right', track: 0.16, alpha: S.live && !S.paused ? 1 : 0.6 });
-  text(snd, W - m, m + 32 * u, { size: 10, align: 'right', track: 0.16, alpha: 0.45 });
-  if (S.live && !S.paused) {   // a steady dot, not a blink
-    g.globalAlpha = alpha; g.fillStyle = '#fff';
-    font(12); spacing(0.16);
-    const w = g.measureText(status).width; spacing(0);
-    g.fillRect(W - m - w - 14 * u, m + 8 * u, 5 * u, 5 * u);
-  }
-  hair(m, m + 40 * u, W - m, m + 40 * u, 0.25);
-
-  drawGrid(now, dt);
-  drawForgotten(now);
-  drawBar(now);
-
-  text('F FULLSCREEN   M MUTE   I IMAGES   R RESET   E END', W - m, H - 18 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.3 });
+  let you;
+  if (typeof BroadcastChannel === 'undefined') you = 'THIS BROWSER CANNOT RECEIVE THE LIVE FEED';
+  else if (!S.everLive) you = 'NO VISITOR · OPEN / IN ANOTHER WINDOW OF THIS BROWSER';
+  else if (!S.live) you = 'SESSION ENDED';
+  else you = (S.paused ? 'PAUSED' : 'LIVE') + ' · ' + (S.inputMode ? S.inputMode.toUpperCase() : 'INPUT …') + ` · ${S.rows}×${S.cols}`;
+  text(you, W - m, m + 14 * u, { size: 12, align: 'right', track: 0.16, alpha: S.live && !S.paused ? 1 : 0.6 });
+  text(roomStatus(), W - m, m + 32 * u, { size: 10, align: 'right', track: 0.16, alpha: 0.55 });
+  const flags = [!A.ctx ? 'SOUND: PRESS ANY KEY' : A.muted ? 'SOUND: MUTED' : 'SOUND: ON', S.warp ? 'WARP' : null, ST.on ? null : 'STATEMENTS OFF'].filter(Boolean).join(' · ');
+  text(flags, W - m, m + 48 * u, { size: 10, align: 'right', track: 0.16, alpha: 0.4 });
+  hair(m, m + 56 * u, W - m, m + 56 * u, 0.25);
+  text('F FULLSCREEN   M MUTE   I IMAGES   W WARP   S STATEMENTS   R RESET   E END', W - m, H - 14 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.3 });
   fadeAll = 1;
 }
 
-function drawGrid(now, dt) {
-  const { gx, gy, cell, gap } = L;
+function roomStatus() {
+  if (!C) return 'THE ROOM: LOADING';
+  const n = C.aggregates().sessions;
+  const ses = `${num(n)} SESSION${n === 1 ? '' : 'S'}`;
+  if (C.status === 'live') return `THE ROOM: ${ses} · UPDATED ${Math.max(0, Math.round((Date.now() - C.lastOk) / 1000))} S AGO`;
+  if (C.status === 'stale') return `THE ROOM: ${ses} · DATABASE NOT ANSWERING, RETRYING`;
+  if (C.status === 'loading') return 'THE ROOM: LOADING';
+  return `THE ROOM: LOCAL ONLY · ${ses}`;
+}
+
+// --- the map
+
+function mapXY(it) { return [L.mapX + it.x * L.side, L.mapY + it.y * L.side]; }
+
+// Warp: each point relaxes towards the balance of three forces: a pull to the centre that grows with
+// its attention index, a push outward if nobody ever looked at it, and a loose spring to its CLIP
+// position. Off: everything eases back to the CLIP positions. Slow and continuous (time constant 2.6 s).
+function stepWarp(dt) {
+  if (!items.length) return;
+  const A = C ? C.aggregates() : null, k = 1 - Math.exp(-dt / WARP_TAU);
+  for (const it of items) {
+    let tx = it.ox, ty = it.oy;
+    if (S.warp && A) {
+      const a = A.perImage.get(it.id);
+      const f = a?.dwell > 0 ? 1 / (1 + 1.4 * (a.idx || 0)) : 1.28;
+      tx = 0.5 + (it.ox - 0.5) * f; ty = 0.5 + (it.oy - 0.5) * f;
+      tx = Math.max(-0.06, Math.min(1.06, tx)); ty = Math.max(-0.06, Math.min(1.06, ty));
+    }
+    it.x += (tx - it.x) * k; it.y += (ty - it.y) * k;
+  }
+}
+
+function sizeOf(a, A, base) {
+  if (!(a?.dwell > 0)) return base * 0.55;
+  return Math.min(base * 2.6, base * (0.7 + 1.7 * Math.sqrt(a.dwell / A.maxDwell)));
+}
+function alphaOf(a, id) {
+  let v = a?.dwell > 0 && a.idx != null ? Math.min(1, 0.2 + 0.5 * a.idx) : 0.07;   // never attended: near black
+  const d = dim.get(id);
+  if (d) v *= 1 - 0.2 * d;
+  return v;
+}
+
+function drawMap(now) {
+  if (!items.length) {
+    text('loading the map…', L.mapX + L.side / 2, L.mapY + L.side / 2, { size: 11, align: 'center', alpha: 0.4 });
+    return;
+  }
+  const A = C.aggregates();
+  if (orderAgg !== A) { order = [...items].sort((p, q) => (A.perImage.get(p.id)?.dwell || 0) - (A.perImage.get(q.id)?.dwell || 0)); orderAgg = A; }
+  const base = L.side / 52;
+  const atlasOn = S.showThumbs && greyAtlas;
+  const { thumb: ts, per_row: per } = layout.atlas;
+  g.fillStyle = '#fff';
+  for (const it of order) {
+    const a = A.perImage.get(it.id);
+    const s = sizeOf(a, A, base), [x, y] = mapXY(it);
+    g.globalAlpha = fadeAll * alphaOf(a, it.id);
+    if (atlasOn) g.drawImage(greyAtlas, (it.a % per) * ts, Math.floor(it.a / per) * ts, ts, ts, x - s / 2, y - s / 2, s, s);
+    else g.fillRect(x - s / 2, y - s / 2, s, s);
+  }
+  // pulses and flickers
+  for (let i = pulses.length - 1; i >= 0; i--) {
+    const p = pulses[i], t = (now - p.at) / PULSE_MS;
+    if (t >= 1) { pulses.splice(i, 1); continue; }
+    const it = itemById.get(p.id);
+    if (!it) continue;
+    const a = A.perImage.get(it.id), s = sizeOf(a, A, base), [x, y] = mapXY(it);
+    if (p.kind === 'flicker') {
+      if (p.k > 0 && t < 0.14) { g.globalAlpha = fadeAll * p.k * 0.9; g.fillStyle = '#fff'; g.fillRect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2); }
+    } else {
+      const r = s / 2 + 22 * u * t;
+      g.globalAlpha = fadeAll * p.k * (1 - t) * 0.85; g.strokeStyle = '#fff'; g.lineWidth = 1;
+      g.strokeRect(Math.round(x - r) + 0.5, Math.round(y - r) + 0.5, Math.round(2 * r), Math.round(2 * r));
+    }
+  }
+  // cluster labels, where their images are now
+  const cx = new Float64Array(layout.clusters.length), cy = new Float64Array(layout.clusters.length), cn = new Float64Array(layout.clusters.length);
+  for (const it of items) { cx[it.c] += it.x; cy[it.c] += it.y; cn[it.c]++; }
+  layout.clusters.forEach((c, i) => {
+    if (!cn[i]) return;
+    const x = L.mapX + (cx[i] / cn[i]) * L.side, y = L.mapY + (cy[i] / cn[i]) * L.side;
+    text(c.label.toUpperCase(), x, y, { size: 9, align: 'center', base: 'middle', track: 0.14, alpha: 0.62 });
+  });
+}
+
+// --- the visitor's grid, small, bottom left
+
+function drawInset(now, dt) {
+  const { ix, iy, cell, gap, iw } = L;
   const sNow = sessionNow();
+  const label = S.everLive
+    ? `YOU · ${S.code}${S.live ? '' : ' · ENDED'}`
+    : 'YOU · NO VISITOR';
+  text(label, ix, iy - 40 * u, { size: 10, weight: 500, track: 0.18, alpha: 0.9 });
+  if (S.everLive) {
+    text(`${clockText(sNow - S.c.t0)}   SEEN ${S.c.seen}  KEPT ${S.c.kept}  LOST ${S.c.lost}`, ix, iy - 24 * u, { size: 9, track: 0.08, alpha: 0.6 });
+  }
+  g.globalAlpha = fadeAll * 0.85; g.fillStyle = '#000';
+  g.fillRect(ix - 6 * u, iy - 6 * u, iw + 12 * u, L.ih + 12 * u);
   const n = S.rows * S.cols;
   for (let i = 0; i < n; i++) {
     const s = S.slots[i] || emptySlot();
     const r = Math.floor(i / S.cols), c = i % S.cols;
-    const x = gx + c * (cell + gap), y = gy + r * (cell + gap);
-    // smooth fill (white = attended)
+    const x = ix + c * (cell + gap), y = iy + r * (cell + gap);
     const want = s.state === 'attended' ? 1 : 0;
     s.fill += (want - s.fill) * (1 - Math.exp(-dt / s.tau));
     if (s.fill < 0.002) s.fill = 0;
-
-    let p = 0;
-    if (s.state === 'fading') p = Math.min(1, (now - s.fadeAt) / s.fadeMs);
+    const p = s.state === 'fading' ? Math.min(1, (now - s.fadeAt) / s.fadeMs) : 0;
     const present = s.state !== 'empty';
-
     if (present) {
       const img = S.showThumbs && s.src ? thumb(s.src) : null;
-      if (img) {
-        g.globalAlpha = fadeAll * 0.92 * (1 - p);
-        g.drawImage(img, x + 1, y + 1, cell - 2, cell - 2);
-      } else if (!S.showThumbs) {
-        if (!s.label) { font(10); s.label = fit(s.title, cell - 20 * u); }
-        text(s.image_id || '', x + 10 * u, y + cell / 2 - 4 * u, { size: 10, alpha: 0.55 * (1 - p) });
-        text(s.label, x + 10 * u, y + cell / 2 + 12 * u, { size: 10, alpha: 0.85 * (1 - p) });
-      }
-      if (s.fill > 0) {
-        g.globalAlpha = fadeAll * s.fill; g.fillStyle = '#fff';
-        g.fillRect(x, y, cell, cell);
-      }
-      // caption strip
-      g.globalAlpha = fadeAll * (1 - s.fill) * 0.85; g.fillStyle = '#000';
-      g.fillRect(x + 1, y + 1, cell - 2, 17 * u);
-      const ink = s.fill > 0.5 ? '#000' : '#fff';
-      text(pad2(i + 1) + '  ' + SUB(s.sub), x + 7 * u, y + 13 * u, { size: 9, color: ink, alpha: 0.85, track: 0.12 });
+      if (img) { g.globalAlpha = fadeAll * 0.9 * (1 - p); g.drawImage(img, x + 1, y + 1, cell - 2, cell - 2); }
+      if (s.fill > 0) { g.globalAlpha = fadeAll * s.fill; g.fillStyle = '#fff'; g.fillRect(x, y, cell, cell); }
       if (s.state === 'attended' && s.attendTs != null) {
-        const ms = Math.max(0, sNow - s.attendTs);
-        text(String(Math.floor(ms)), x + cell / 2, y + cell / 2 + 6 * u, { size: Math.min(44, cell / u * 0.2), weight: 500, color: ink, align: 'center', base: 'middle' });
-        text('MS', x + cell / 2, y + cell / 2 + cell * 0.16, { size: 9, color: ink, align: 'center', alpha: 0.7, track: 0.2 });
-        text('TOTAL ' + Math.floor(s.dwell + ms), x + cell / 2, y + cell - 12 * u, { size: 9, color: ink, align: 'center', alpha: 0.6, track: 0.12 });
-      } else if (s.dwell > 0) {
-        text(Math.floor(s.dwell) + ' MS' + (s.kept ? ' · KEPT' : ''), x + 7 * u, y + cell - 10 * u, { size: 9, alpha: 0.85 * (1 - p), track: 0.12 });
+        text(String(Math.floor(Math.max(0, sNow - s.attendTs))), x + cell / 2, y + cell / 2, { size: 9, weight: 500, color: '#000', align: 'center', base: 'middle' });
       }
-      if (s.state === 'fading') {   // what is left of its time
-        g.globalAlpha = fadeAll; g.fillStyle = '#fff';
-        g.fillRect(x, y + cell - 2 * u, cell * (1 - p), 2 * u);
-      }
+      if (s.state === 'fading') { g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(x, y + cell - 2, cell * (1 - p), 2); }
     }
     if (s.burst && !drawBurst(s.burst, x, y, cell, now)) s.burst = null;
-    // outline: solid when present, dashed while fading, faint when empty
     g.globalAlpha = fadeAll * (present ? (s.state === 'fading' ? 0.8 : 0.7) : 0.22);
     g.strokeStyle = '#fff'; g.lineWidth = 1;
-    g.setLineDash(s.state === 'fading' ? [3 * u, 3 * u] : []);
+    g.setLineDash(s.state === 'fading' ? [2, 2] : []);
     g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, cell - 1, cell - 1);
     g.setLineDash([]);
   }
 }
 
+// A thin line from the attended cell to its image on the map; the point pulses while it is looked at.
+function drawLinks(now) {
+  const { ix, iy, cell, gap } = L;
+  S.slots.forEach((s, i) => {
+    if (s.state !== 'attended' || !s.image_id) return;
+    const it = itemById.get(s.image_id);
+    if (!it) return;
+    const r = Math.floor(i / S.cols), c = i % S.cols;
+    const x0 = ix + c * (cell + gap) + cell / 2, y0 = iy + r * (cell + gap) + cell / 2;
+    const [x1, y1] = mapXY(it);
+    hair(x0, y0, x1, y1, 0.75 * s.fill);
+    if (now - s.lastPulse > 1100) { s.lastPulse = now; pulses.push({ id: s.image_id, at: now, k: 0.55, kind: 'pulse' }); }
+  });
+}
+
+// --- the forgotten, all sessions
+
 function drawForgotten(now) {
   const { colX, colW, listY0, listY1 } = L;
   text('THE FORGOTTEN', colX, listY0 + 10 * u, { size: 11, weight: 500, track: 0.2 });
-  text(String(S.c.lost), colX + colW, listY0 + 10 * u, { size: 11, align: 'right', track: 0.1, alpha: 0.7 });
+  text('ALL SESSIONS', colX + colW, listY0 + 10 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.5 });
   hair(colX, listY0 + 22 * u, colX + colW, listY0 + 22 * u, 0.5);
   const lh = 19 * u, y0 = listY0 + 46 * u;
-  // the newest line pushes the list down
-  const slide = lh * Math.max(0, 1 - (now - S.lastLossAt) / 140);
+  const slide = lh * Math.max(0, 1 - (now - lastLossAt) / 140);
   g.save();
   g.beginPath(); g.rect(colX, listY0 + 26 * u, colW, listY1 - listY0 - 26 * u); g.clip();
   font(11);
-  const tW = g.measureText('00:00:00.000  ').width, sW = g.measureText('ART_HISTORIC  ').width, dW = g.measureText('dwell 00000ms').width;
+  const cW = g.measureText('0000  ').width, tW = g.measureText('00:00:00.000  ').width, sW = g.measureText('ART_HISTORIC  ').width, dW = g.measureText('dwell 0000ms').width;
   const maxRows = Math.ceil((listY1 - y0) / lh) + 1;
-  for (let i = 0; i < Math.min(S.forgotten.length, maxRows); i++) {
-    const f = S.forgotten[i];
-    const y = y0 + i * lh - slide;   // the newest slides in from above
-    const depth = i / maxRows;
-    const a = (1 - depth * 0.7);
-    const fresh = i === 0 && now - S.lastLossAt < 1500;
-    const color = fresh ? ACCENT : '#fff';
-    if (!f.text) { font(11); f.text = fit(f.title, colW - tW - sW - dW - 12 * u); }
-    text(wallText(f.wall), colX, y, { size: 11, alpha: a * 0.6, color });
-    text(SUB(f.sub), colX + tW, y, { size: 11, alpha: a * 0.8, color });
-    text(f.text, colX + tW + sW, y, { size: 11, alpha: a, color });
-    text(`dwell ${f.dwell}ms`, colX + colW, y, { size: 11, alpha: a * 0.6, align: 'right', color });
+  for (let i = 0; i < Math.min(forgotten.length, maxRows); i++) {
+    const f = forgotten[i];
+    const y = y0 + i * lh - slide;
+    const a = 1 - (i / maxRows) * 0.7;
+    const color = i === 0 && now - lastLossAt < 1500 ? ACCENT : '#fff';
+    if (!f.text) { font(11); f.text = fit(f.title, colW - cW - tW - sW - dW - 12 * u); }
+    text(f.code, colX, y, { size: 11, alpha: a * (f.you ? 1 : 0.55), color, weight: f.you ? 500 : 400 });
+    text(wallText(f.wall), colX + cW, y, { size: 11, alpha: a * 0.5, color });
+    text(SUB(f.sub), colX + cW + tW, y, { size: 11, alpha: a * 0.75, color });
+    text(f.text, colX + cW + tW + sW, y, { size: 11, alpha: a, color });
+    text(f.dwell > 0 ? `dwell ${f.dwell}ms` : 'never seen', colX + colW, y, { size: 11, alpha: a * 0.55, align: 'right', color });
   }
   g.restore();
-  if (!S.forgotten.length) text(S.everLive ? 'nothing lost yet' : '—', colX, y0, { size: 11, alpha: 0.35 });
+  if (!forgotten.length) text('nothing lost yet', colX, y0, { size: 11, alpha: 0.35 });
 }
 
-function indexRows(liveDwell = true) {
-  const dwell = { ...S.c.dwellBy };
-  if (liveDwell) {
-    const sNow = sessionNow();
-    for (const s of S.slots) if (s.state === 'attended' && s.attendTs != null) dwell[s.sub] = (dwell[s.sub] || 0) + Math.max(0, sNow - s.attendTs);
-  }
-  const subs = [...new Set([...SUBS, ...Object.keys(S.c.shownBy)])].filter((k) => k && (SUBS.includes(k) || S.c.shownBy[k]));
-  const tD = subs.reduce((a, k) => a + (dwell[k] || 0), 0);
-  const tS = subs.reduce((a, k) => a + (S.c.shownBy[k] || 0), 0);
-  return subs.map((k) => {
-    const att = tD ? (dwell[k] || 0) / tD : 0, app = tS ? (S.c.shownBy[k] || 0) / tS : 0;
-    return { k, att, app, idx: tD && app ? att / app : null };
-  });
-}
-
-function drawIndex(x, y, w, rowH, rows) {
-  const labW = 150 * u, numW = 70 * u, barW = w - labW - numW - 160 * u, MAXI = 3;
-  rows.forEach((r, i) => {
-    const yy = y + i * rowH;
-    text(SUB(r.k), x, yy, { size: 11, track: 0.12, alpha: 0.85 });
-    text(r.idx == null ? '—' : r.idx.toFixed(2), x + labW + numW - 10 * u, yy, { size: 13, weight: 500, align: 'right' });
-    const bx = x + labW + numW, by = yy - 5 * u;
-    hair(bx, by, bx + barW, by, 0.2);
-    if (r.idx != null) { g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(bx, by - 1 * u, barW * Math.min(1, r.idx / MAXI), 3 * u); }
-    hair(bx + barW / MAXI, by - 7 * u, bx + barW / MAXI, by + 6 * u, 0.6, [2, 2]);   // 1.0 = attention in step with appearances
-    text(`att ${Math.round(r.att * 100)}% / seen ${Math.round(r.app * 100)}%`, x + w, yy, { size: 9, align: 'right', alpha: 0.5 });
-  });
-}
+// --- the room's numbers, with the visitor's ticks
 
 function drawBar() {
-  const { m, barY, barH } = L;
+  const { m, barY } = L;
   hair(m, barY, W - m, barY, 0.5);
   const y1 = barY + 30 * u;
-  text('ELAPSED', m, y1, { size: 10, track: 0.2, alpha: 0.55 });
-  text(clockText(sessionNow() - S.c.t0), m, y1 + 50 * u, { size: 40, weight: 500 });
-  const cx = m + 330 * u;
-  [['SEEN', S.c.seen], ['KEPT', S.c.kept], ['LOST', S.c.lost]].forEach(([k, v], i) => {
-    const x = cx + i * 130 * u;
-    text(k, x, y1, { size: 10, track: 0.2, alpha: 0.55 });
-    text(String(v), x, y1 + 50 * u, { size: 40, weight: 500 });
+  const A = C ? C.aggregates() : { sessions: 0, seen: 0, kept: 0, lost: 0, index: {}, share: {} };
+  text('THE ROOM', m, y1, { size: 10, weight: 500, track: 0.2, alpha: 0.8 });
+  [['SESSIONS', A.sessions], ['SEEN', A.seen], ['KEPT', A.kept], ['LOST', A.lost]].forEach(([k, v], i) => {
+    const x = m + i * 150 * u;
+    text(k, x, y1 + 26 * u, { size: 10, track: 0.2, alpha: 0.55 });
+    text(num(v), x, y1 + 70 * u, { size: 36, weight: 500 });
   });
-  const ix = Math.max(cx + 420 * u, W * 0.47), iw = W - m - ix;
+  const ix = Math.max(m + 640 * u, W * 0.4), iw = W - m - ix;
   text('ATTENTION INDEX', ix, y1, { size: 10, track: 0.2, alpha: 0.55 });
-  text('share of attention ÷ share of appearances · 1.00 = in step', ix + iw, y1, { size: 9, align: 'right', alpha: 0.4 });
-  drawIndex(ix, y1 + 30 * u, iw, 26 * u, indexRows(true));
+  text('bar = the room · solid tick = you · dashed = 1.00, in step with appearances', ix + iw, y1, { size: 9, align: 'right', alpha: 0.4 });
+  const you = Object.fromEntries(visitorIndex().map((r) => [r.k, r.idx]));
+  const labW = 150 * u, numW = 70 * u, barW = iw - labW - numW - 170 * u, MAXI = 3, rowH = 24 * u;
+  SUBS.forEach((k, i) => {
+    const yy = y1 + 28 * u + i * rowH, v = A.index[k] ?? null;
+    text(SUB(k), ix, yy, { size: 11, track: 0.12, alpha: 0.85 });
+    text(v == null ? '—' : v.toFixed(2), ix + labW + numW - 10 * u, yy, { size: 13, weight: 500, align: 'right' });
+    const bx = ix + labW + numW, by = yy - 5 * u;
+    hair(bx, by, bx + barW, by, 0.2);
+    if (v != null) { g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(bx, by - 1 * u, barW * Math.min(1, v / MAXI), 3 * u); }
+    hair(bx + barW / MAXI, by - 7 * u, bx + barW / MAXI, by + 6 * u, 0.6, [2, 2]);
+    if (you[k] != null && S.everLive) {
+      const tx = bx + barW * Math.min(1, you[k] / MAXI);
+      g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(Math.round(tx) - 1, by - 9 * u, 2, 18 * u);
+    }
+    const sh = A.share?.[k];
+    text(sh ? `att ${Math.round(sh.att * 100)}% / seen ${Math.round(sh.app * 100)}%` : '', ix + iw, yy, { size: 9, align: 'right', alpha: 0.5 });
+    text(you[k] != null && S.everLive ? `you ${you[k].toFixed(2)}` : '', ix + iw - 130 * u, yy, { size: 9, align: 'right', alpha: 0.7 });
+  });
 }
 
 // ---------------------------------------------------------------- end view
 
 // auto: the session ended (summary already set). By hand (E): the session so far.
 function openEnd(auto) {
-  if (!auto && (S.live || !S.end.summary)) S.end.summary = { durationMs: sessionNow(), seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost };
-  S.end.on = true; S.end.since = performance.now();
+  if (!auto && (S.live || !S.end.summary)) S.end.summary = { durationMs: sessionNow() - S.c.t0, seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost };
+  S.end.on = true;
+  S.roomComp = null;
+  loadRoomMost();
 }
 
 function drawEnd(now, alpha) {
   fadeAll = alpha;
-  const sm = S.end.summary || { durationMs: sessionNow(), seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost };
-  const m = 48 * u;
+  const sm = S.end.summary || { durationMs: sessionNow() - S.c.t0, seen: S.c.seen, kept: [...S.keptIds], lost: S.c.lost };
+  const m = 40 * u;
   text('ATTENTION GRID', m, m + 14 * u, { size: 13, weight: 500, track: 0.2 });
-  text('/ END OF SESSION', m + 190 * u, m + 14 * u, { size: 13, alpha: 0.5, track: 0.2 });
+  text(`/ END OF SESSION · ${S.code}`, m + 190 * u, m + 14 * u, { size: 13, alpha: 0.5, track: 0.2 });
   hair(m, m + 40 * u, W - m, m + 40 * u, 0.25);
 
-  // left column: totals and the index
-  const lx = m, lw = W * 0.27, ty = m + 96 * u;
+  const lx = m, lw = W * 0.24, ty = m + 96 * u;
   const keptN = sm.kept.length;
-  const rows = [['DURATION', clockText(sm.durationMs)], ['SEEN', sm.seen], ['KEPT', keptN], ['LOST', sm.lost], ['KEPT / SEEN', sm.seen ? Math.round(100 * keptN / sm.seen) + '%' : '—']];
+  const rows = [['DURATION', clockText(sm.durationMs)], ['SEEN', num(sm.seen)], ['KEPT', num(keptN)], ['LOST', num(sm.lost)], ['KEPT / SEEN', sm.seen ? Math.round(100 * keptN / sm.seen) + '%' : '—']];
   rows.forEach(([k, v], i) => {
-    const y = ty + i * 76 * u;
+    const y = ty + i * 72 * u;
     text(k, lx, y, { size: 10, track: 0.2, alpha: 0.55 });
-    text(String(v), lx, y + 38 * u, { size: 34, weight: 500 });
+    text(String(v), lx, y + 36 * u, { size: 32, weight: 500 });
   });
-  const iy = ty + rows.length * 76 * u + 30 * u;
-  text('ATTENTION INDEX', lx, iy, { size: 10, track: 0.2, alpha: 0.55 });
-  drawIndexCompact(lx, iy + 30 * u, lw, 28 * u, indexRows(false));
+  const iy = ty + rows.length * 72 * u + 24 * u;
+  text('ATTENTION INDEX · YOU (BAR) · THE ROOM (TICK)', lx, iy, { size: 10, track: 0.16, alpha: 0.55 });
+  const roomIdx = C ? C.aggregates().index : {};
+  visitorIndex().forEach((r, i) => {
+    const yy = iy + 30 * u + i * 28 * u, labW = 130 * u, numW = 56 * u, barW = lw - labW - numW, MAXI = 3;
+    text(SUB(r.k), lx, yy, { size: 10, track: 0.12, alpha: 0.85 });
+    text(r.idx == null ? '—' : r.idx.toFixed(2), lx + labW + numW - 10 * u, yy, { size: 12, weight: 500, align: 'right' });
+    const bx = lx + labW + numW, by = yy - 4 * u;
+    hair(bx, by, bx + barW, by, 0.2);
+    if (r.idx != null) { g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(bx, by - 1 * u, barW * Math.min(1, r.idx / MAXI), 3 * u); }
+    hair(bx + barW / MAXI, by - 7 * u, bx + barW / MAXI, by + 6 * u, 0.6, [2, 2]);
+    if (roomIdx[r.k] != null) { const tx = bx + barW * Math.min(1, roomIdx[r.k] / MAXI); g.globalAlpha = fadeAll; g.fillRect(Math.round(tx) - 1, by - 9 * u, 2, 18 * u); }
+  });
 
-  // right: the most and its composite, large, if this session has them; the kept images below
+  // right: the visitor's most and composite, the room's composite; the kept images below
   const rx = lx + lw + 60 * u, rw = W - m - rx;
   let ky = m + 80 * u;
-  const big = [S.mostImg && ['THE MOST', S.mostImg, S.mostCaption], S.mostComp && ['THE COMPOSITE', S.mostComp, 'real fragments of what was kept']].filter(Boolean);
+  const big = [
+    S.mostImg && ['YOUR MOST', S.mostImg, S.mostCaption],
+    S.mostComp && ['YOUR COMPOSITE', S.mostComp, 'real fragments of what you kept'],
+    S.roomComp && [S.roomComp.label, S.roomComp.c, S.roomComp.cap],
+  ].filter(Boolean);
   if (big.length) {
-    const side = Math.min((rw - 40 * u) / 2, H - m - ky - 230 * u);
+    const gapB = 32 * u;
+    const side = Math.min((rw - gapB * (big.length - 1)) / big.length, H - m - ky - 250 * u, 620 * u);
     big.forEach(([label, c, cap], i) => {
-      const x = rx + i * (side + 40 * u);
+      const x = rx + i * (side + gapB);
       text(label, x, ky, { size: 10, track: 0.2, alpha: 0.55 });
       g.globalAlpha = alpha; g.drawImage(c, x, ky + 14 * u, side, side);
       g.globalAlpha = alpha * 0.6; g.strokeStyle = '#fff'; g.strokeRect(Math.round(x) + 0.5, Math.round(ky + 14 * u) + 0.5, side - 1, side - 1);
@@ -609,43 +933,29 @@ function drawEnd(now, alpha) {
     ky += side + 70 * u;
   }
   text('KEPT', rx, ky, { size: 10, track: 0.2, alpha: 0.55 });
-  text(String(keptN), rx + rw, ky, { size: 10, align: 'right', alpha: 0.55 });
+  text(num(keptN), rx + rw, ky, { size: 10, align: 'right', alpha: 0.55 });
   const avail = H - m - ky - 24 * u;
-  if (!keptN) { text('nothing was kept: everything faded.', rx, ky + 34 * u, { size: 12, alpha: 0.7 }); }
+  if (!keptN) text('nothing was kept: everything faded.', rx, ky + 34 * u, { size: 12, alpha: 0.7 });
   else {
-    // largest square size that fits all kept images in the space left
-    const gap = 8 * u;
-    let side = Math.min(avail, 260 * u);
-    while (side > 24 * u) {
-      const perRow = Math.max(1, Math.floor((rw + gap) / (side + gap)));
-      if (Math.ceil(keptN / perRow) * (side + gap) - gap <= avail) break;
+    const gp = 8 * u;
+    let side = Math.min(avail, 200 * u);
+    while (side > 20 * u) {
+      const perRow = Math.max(1, Math.floor((rw + gp) / (side + gp)));
+      if (Math.ceil(keptN / perRow) * (side + gp) - gp <= avail) break;
       side -= 4 * u;
     }
-    const perRow = Math.max(1, Math.floor((rw + gap) / (side + gap)));
+    const perRow = Math.max(1, Math.floor((rw + gp) / (side + gp)));
     sm.kept.forEach((id, i) => {
-      const x = rx + (i % perRow) * (side + gap), y = ky + 16 * u + Math.floor(i / perRow) * (side + gap);
+      const x = rx + (i % perRow) * (side + gp), y = ky + 16 * u + Math.floor(i / perRow) * (side + gp);
       if (y + side > H) return;
-      const info = S.images.get(id);
-      const c = info?.src ? thumb(info.src) : null;
+      const img = images[id];
+      const c = img ? thumb(tileUrl(img)) : null;
       if (c) { g.globalAlpha = alpha; g.drawImage(c, x, y, side, side); }
       g.globalAlpha = alpha * 0.5; g.strokeStyle = '#fff'; g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, side - 1, side - 1);
     });
   }
-  text('E BACK TO LIVE', W - m, H - 18 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.3 });
+  text('E BACK TO THE MAP', W - m, H - 14 * u, { size: 9, align: 'right', track: 0.16, alpha: 0.3 });
   fadeAll = 1;
-}
-
-function drawIndexCompact(x, y, w, rowH, rows) {
-  const labW = 140 * u, numW = 60 * u, barW = w - labW - numW, MAXI = 3;
-  rows.forEach((r, i) => {
-    const yy = y + i * rowH;
-    text(SUB(r.k), x, yy, { size: 10, track: 0.12, alpha: 0.85 });
-    text(r.idx == null ? '—' : r.idx.toFixed(2), x + labW + numW - 10 * u, yy, { size: 12, weight: 500, align: 'right' });
-    const bx = x + labW + numW, by = yy - 4 * u;
-    hair(bx, by, bx + barW, by, 0.2);
-    if (r.idx != null) { g.globalAlpha = fadeAll; g.fillStyle = '#fff'; g.fillRect(bx, by - 1 * u, barW * Math.min(1, r.idx / MAXI), 3 * u); }
-    hair(bx + barW / MAXI, by - 7 * u, bx + barW / MAXI, by + 6 * u, 0.6, [2, 2]);
-  });
 }
 
 // ---------------------------------------------------------------- input
@@ -663,7 +973,9 @@ addEventListener('keydown', (e) => {
     case 'f': toggleFullscreen(); break;
     case 'm': toggleMute(); break;
     case 'i': S.showThumbs = !S.showThumbs; break;
-    case 'r': S.c = fresh(sessionNow()); S.forgotten = []; S.keptIds = new Set(); S.slots.forEach((s) => { s.kept = false; }); break;
+    case 'w': S.warp = !S.warp; break;
+    case 's': ST.on = !ST.on; if (!ST.on) { ST.events.length = 0; } break;
+    case 'r': S.c = fresh(sessionNow()); S.keptIds = new Set(); dim.clear(); S.slots.forEach((s) => { s.kept = false; }); break;
     case 'e': if (S.end.on) S.end.on = false; else openEnd(false); break;
     default: return;
   }
@@ -674,6 +986,32 @@ addEventListener('resize', resize);
 
 // ---------------------------------------------------------------- start
 
+async function loadRoom() {
+  try {
+    const [lay, manifest] = await Promise.all([fetch('/cloud/layout.json').then((r) => r.json()), loadManifest()]);
+    images = byId(manifest);
+    layout = lay;
+    items = layout.items.filter((it) => images[it.id]).map((it) => ({ ...it, ox: it.x, oy: it.y }));
+    itemById = new Map(items.map((it) => [it.id, it]));
+    for (const s of S.slots) if (s.image_id && images[s.image_id]) s.title = imageLabel(images[s.image_id]);
+    C = createCollective({
+      subOf: (id) => images[id]?.subcategory,
+      clusterOf: (id) => itemById.get(id)?.c,
+      allIds: Object.keys(images),
+      nClusters: layout.clusters.length,
+    });
+    await C.load();
+    seedForgotten();
+    C.start(onPoll);
+    // the atlas, in greyscale (optional: plain squares without it)
+    const atlas = new Image();
+    atlas.src = '/cloud/' + layout.atlas.file;
+    atlas.decode().then(() => { greyAtlas = grey(atlas, 0, { square: false }); }).catch(() => {});
+  } catch (e) {
+    console.warn('room: the map could not be loaded', e);
+  }
+}
+
 resize();
 if (typeof BroadcastChannel !== 'undefined') {
   try {
@@ -682,5 +1020,6 @@ if (typeof BroadcastChannel !== 'undefined') {
     ch.postMessage({ type: 'hello' });   // a session already running answers with its board
   } catch (e) { console.warn('room: no live feed', e); }
 }
-document.fonts?.ready.then(layout).catch(() => {});
+loadRoom();
+document.fonts?.ready.then(layoutAll).catch(() => {});
 requestAnimationFrame(frame);

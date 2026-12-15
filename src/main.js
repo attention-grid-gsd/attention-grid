@@ -6,6 +6,7 @@ import { loadManifest, tileUrl, byId } from './images.js';
 import { createClock } from './clock.js';
 import { createGrid } from './grid.js';
 import { emit as roomEmit } from './broadcast.js';
+import { md5 } from './md5.js';
 import { createRandomSampler } from './sampler.js';
 import { createMouseSource } from './attention/mouse.js';
 import { createLogger } from './logger.js';
@@ -94,7 +95,7 @@ async function startSession(displayName) {
 
   clock.start();
   grid.start();
-  roomEmit('meta', { input_mode: inputMode, title: settings.title || null });   // for /room (demo projection)
+  roomEmit('meta', { input_mode: inputMode, title: settings.title || null, session_key: md5(sessionId), saving: !noSave });   // for /room (demo projection)
 
   // ----- header controls -----
   const endBtn = $('#end'), statsBtn = $('#stats-btn'), overlay = $('#stats');

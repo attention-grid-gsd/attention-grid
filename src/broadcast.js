@@ -6,6 +6,8 @@
 // Message: {type, wall: Date.now(), ...data}. Types: session_start, meta, shown, attend_start,
 // attend_end, fade_start, gone, pause, resume, session_end, most, state (answer to "hello").
 
+import { imageLabel } from './imageLabel.js';
+
 export const CHANNEL = 'attention-room';
 const ch = typeof BroadcastChannel !== 'undefined' ? (() => { try { return new BroadcastChannel(CHANNEL); } catch { return null; } })() : null;
 
@@ -33,9 +35,5 @@ if (ch) {
 // What /room needs to know about an image.
 export function describe(image, tileUrl) {
   if (!image) return {};
-  // No title (most WikiArt and ad images): the artist, brand or outlet, written out ("koloman-moser" → "Koloman Moser").
-  const who = String(image.creator || image.brand || image.outlet || '').replace(/[-_]+/g, ' ').trim()
-    .replace(/\b\p{Ll}/gu, (c) => c.toUpperCase());
-  const title = image.title || who || image.id;
-  return { image_id: image.id, title, subcategory: image.subcategory, src: tileUrl ? tileUrl(image) : null };
+  return { image_id: image.id, title: imageLabel(image), subcategory: image.subcategory, src: tileUrl ? tileUrl(image) : null };
 }
