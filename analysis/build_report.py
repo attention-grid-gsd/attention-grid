@@ -2,6 +2,7 @@
 
     uv run --project "C:\\Harvard GSD Hard Drive Copy\\VSCode Quant" python analysis/build_report.py
 """
+import re
 from pathlib import Path
 
 import pymupdf
@@ -27,28 +28,81 @@ blockquote { color: #555; margin: 4pt 0 6pt 10pt; }
 """
 
 
-def main():
-    md = (HERE / "REPORT.md").read_text(encoding="utf-8")
-    html = MarkdownIt("commonmark", {"html": True}).enable("table").render(md)
-    story = pymupdf.Story(html=html, user_css=CSS, archive=pymupdf.Archive(str(HERE)))
-    out = HERE / "REPORT.pdf"
+IMG = re.compile(r"!\[[^\]]*\]\([^)]+\)")
+PAGE = pymupdf.paper_rect("a4")
+WHERE = PAGE + (48, 48, -48, -56)
+
+
+FIG_MAX = 1600   # px: figures are embedded at most this wide, as JPEG, to keep the PDF small
+
+
+def figures(md):
+    """The figures, scaled down and as JPEG, in an archive; and the text pointing at them."""
+    arch = pymupdf.Archive()
+    for name in sorted(set(re.findall(r"\]\((figures/[^)]+)\.png\)", md))):
+        pix = pymupdf.Pixmap(str(HERE / f"{name}.png"))
+        if pix.colorspace.n != 3:
+            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+        if pix.width > FIG_MAX:
+            pix = pymupdf.Pixmap(pix, FIG_MAX, round(pix.height * FIG_MAX / pix.width), None)
+        if pix.alpha:
+            pix = pymupdf.Pixmap(pix, 0)   # drop the alpha channel
+        arch.add((pix.tobytes("jpg", jpg_quality=88), f"{name}.jpg"))
+    return arch, re.sub(r"\]\((figures/[^)]+)\.png\)", r"](\1.jpg)", md)
+
+
+def render(md, out, arch):
+    """Write the PDF. "<!-- pagebreak -->" on its own line starts a new page. Returns the pages."""
     writer = pymupdf.DocumentWriter(str(out))
-    page = pymupdf.paper_rect("a4")
-    where = page + (48, 48, -48, -56)
-    more, n = 1, 0
-    while more:
-        dev = writer.begin_page(page)
-        more, _ = story.place(where)
-        story.draw(dev)
-        writer.end_page()
-        n += 1
+    for part in md.split("<!-- pagebreak -->"):
+        html = MarkdownIt("commonmark", {"html": True}).enable("table").render(part)
+        story = pymupdf.Story(html=html, user_css=CSS, archive=arch)
+        more = 1
+        while more:
+            dev = writer.begin_page(PAGE)
+            more, _ = story.place(WHERE)
+            story.draw(dev)
+            writer.end_page()
     writer.close()
-    # page numbers
-    doc = pymupdf.open(out)
+    return pymupdf.open(out)
+
+
+def widths(doc):
+    """Width of every image, in document order."""
+    return [i["bbox"][2] - i["bbox"][0] for pg in doc
+            for i in sorted(pg.get_image_info(), key=lambda i: i["bbox"][1])]
+
+
+def main():
+    arch, md = figures((HERE / "REPORT.md").read_text(encoding="utf-8"))
+    out = HERE / "REPORT.pdf"
+    # A figure that lands at the foot of a page is shrunk to fit what is left of it. Find the first
+    # shrunk figure, start a new page before it, and render again, until none is shrunk.
+    spans = [m.start() for m in IMG.finditer(md)]
+    breaks = set()
+    for _ in range(60):
+        text = md
+        for k in sorted(breaks, reverse=True):
+            text = text[:spans[k]] + "<!-- pagebreak -->\n" + text[spans[k]:]
+        doc = render(text, out, arch)
+        w = widths(doc)
+        if len(w) != len(spans):
+            break   # images and figures don't line up: leave the layout as it is
+        full = max(w)
+        small = [k for k, x in enumerate(w) if x < 0.9 * full and k not in breaks]
+        if not small:
+            break
+        breaks.add(small[0])
+        doc.close()
     for i, pg in enumerate(doc):
-        pg.insert_text((48, page.height - 28), f"Art Is All You Need · build report · {i + 1}/{len(doc)}", fontsize=7, color=(0.45, 0.45, 0.45))
-    doc.saveIncr()
-    print(f"wrote {out.name} ({n} pages)")
+        pg.insert_text((48, PAGE.height - 28), f"Art Is All You Need · final report · {i + 1}/{len(doc)}", fontsize=7, color=(0.45, 0.45, 0.45))
+    # one copy of each font and image (every part embeds its own), compressed
+    tmp = out.with_suffix(".tmp.pdf")
+    doc.save(str(tmp), garbage=4, deflate=True, deflate_images=True, deflate_fonts=True)
+    doc.close()
+    tmp.replace(out)
+    doc = pymupdf.open(out)
+    print(f"wrote {out.name} ({len(doc)} pages, {len(breaks)} figures moved to a new page, {out.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

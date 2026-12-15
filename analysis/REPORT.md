@@ -1,10 +1,43 @@
-# Art Is All You Need · build report
+# Art Is All You Need · final report
 
-*Group MYALY · Quantitative Aesthetics · Fall 2026 · draft of 14 December 2026*
+*Group MYALY · SCI 6492 Quantitative Aesthetics · Fall 2026 · draft of 15 December 2026*
 
-This report covers what we built and what the pipeline does with images: the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking (sections A–I). Section J covers the animated map that shows visitors their results and the room. Section K looks at attention data from the team's 24 pilot sessions. Section L asks whether a RankNet can predict attention from it, and how the site now uses one. Section M asks what catches attention *within* each category: which kind of news, which style of modern art.
+## Key concept
 
-Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17, 23–25 use **simulated** visitors or test sessions, run through the site's own code, because few real sessions have used the new features yet.
+**Whatever you don't look at disappears.** Visitors see a grid of found images: museum art, modern art, newspaper front pages and ads. Nothing is explained. An image nobody looks at fades and is replaced; an image someone looks at stays, and the longer they look, the longer it lingers. A glance at a fading image brings it back. Once it is gone, it is gone.
+
+What a visitor keeps is a portrait of their attention. Session by session, what everyone keeps is a portrait of ours.
+
+## Why
+
+Feeds, newsrooms and museums already sort images by the attention they get. What isn't looked at sinks, scrolls away or goes back to storage. That filter is usually invisible, and it runs on everyone else's looking as well as our own. Our piece turns the filter on the viewer: the visitor *is* the ranking, and they can watch it work while it happens.
+
+Two questions run through the piece and the analysis:
+
+- **A. Art against the feed.** Does art survive when it competes with front pages and ads?
+- **B. Which art survives.** Within art, and within each category, which periods, media, styles and subjects get kept?
+
+**From information to meaning.** Our first reference was Ryoji Ikeda's data works, in which thousands of simple elements (flickering numbers, letters, test patterns) add up to one collective experience. Ours is far smaller in scale and movement, but each element is an image that carries semantic and historical weight: an engraving from 1650, a front page from last week, an ad for detergent. So the piece is less an accumulation of visual information than an accumulation of *meaning*, and the question becomes how meaning shapes collective attention (Annie). The live projection `/room` (section O) brings this back to Ikeda directly: a black-and-white field of every session's images, set by what CLIP sees in them, flickering as people look.
+
+## How the project answers the brief
+
+The brief asks for cultural artifacts made **solely of found elements or fragments**, where the models from the course **select and assemble new forms out of existing components**, using an assemblage of models with at least **a classifier we trained (as deliberate bias)** and **a chorus of RankNets (surrogates of taste for individual team members)**, built from three kinds of dataset. The course theme is *all images are found*: generating an image is, at bottom, navigating a space of possible images and finding one.
+
+| The brief asks for | What we made | Status |
+|---|---|---|
+| Artifacts made only of found elements | Per visitor: **their most** (a found image they have never seen), **their composite** (a collage of fragments cut from what they kept), **their reshuffled map**. For the room: the same three, rebuilt after every session. Made by hand from those: **posters** and **attention sculptures** on `/cloud` (section N). Shown live: the `/room` projection (section O). No pixel is generated anywhere. | Done |
+| Models that select and assemble | **Select:** CLIP ViT-B/32 (similarity to what was kept and let go). **Cut:** Segment Anything (4,518 fragments). **Arrange:** a 12 × 12 grid for composites, a square-ring reshuffle for maps, image edges for sculptures. **Rank:** RankNet. | Done |
+| A classifier we trained, as deliberate bias | The bias is deliberate and ours: we chose the four categories and the split between historic and modern at Impressionism, and the piece measures the world through them. The text/visual zones (section E) and the news subjects (section M) come from **zero-shot CLIP prompts**, not a trained classifier. The classifier we trained was in Assignment C, on video frames, and is not part of the piece. | **Gap:** a small classifier trained on our own labels (for example art vs the feed, or calm vs busy) to drive selection |
+| A chorus of RankNets, one per team member | A RankNet is trained **for each visitor** on their own session, in the browser, and suggests "what you might have been drawn to". Another is trained for the room, and Annie's studio uses RankNet picks for swaps (section N). The pilot sessions are by the five of us, so each of us already has one. | **Partly:** the analysis (section L) trains one model on everyone; a chorus with one model per team member, compared side by side, is the next step |
+| a. Components | 1,000 grid tiles (250 per category), their 4,518 SAM fragments, and a found pool of 1,000 more images that are never shown | Done |
+| b. Semantic / aesthetic reference | The four categories; each image's **kind** (style, medium, product, news subject, section M); 12 CLIP clusters named by CLIP | Done |
+| c. Object reference | The composites follow printed editorial (Swiss-grid) collage, and the sculptures follow cubist collage and architecture, but we did not collect a reference set of these to test the models on | **Gap** |
+
+## What this report covers
+
+Sections A–I cover the platform, the image pool, CLIP embeddings, the text and visual batches, segmentation, "The Most" and gaze tracking. Section J covers the animated map that shows visitors their results and the room. Section K looks at attention data from the team's 24 pilot sessions. Section L asks whether a RankNet can predict attention from it, and how the site now uses one. Section M asks what catches attention *within* each category: which kind of news, which style of modern art. Section N covers Annie's studio on `/cloud`, which turns attention into making: posters and 3D sculptures. Section O covers `/room`, the live projection for showing the piece in a room.
+
+Every figure is in `analysis/figures/` as a PNG and can go straight into slides. Figures 15–17, 23–25, 31–33 and 34–36 use **simulated** visitors or test sessions, run through the site's own code, because few real sessions have used the new features yet.
 
 ## A. The piece
 
@@ -15,8 +48,9 @@ The course theme is *all images are found*. Nothing in the pipeline generates pi
 | Who | Built |
 |---|---|
 | Mo, Annie | Concept, decisions, accounts, MVP: grid engine, logging, results + QR, `/all`, `/admin`; the first 240 tiles, then 1,000 |
+| Annie | The studio on `/cloud`: poster composer, RankNet and CLIP swaps, attention sculptures with STL export (section N) |
 | Yolanda | Webcam gaze input: calibration, two engines (MediaPipe iris + ridge regression, and WebGazer), fallback to the mouse |
-| Yasmine | Project lead: The Most (found + composite, personal + room), found pool, embeddings, segmentation, zones, timing and keep-going prompt, the animated maps, the RankNet (analysis and on the site), this report |
+| Yasmine | Project lead: The Most (found + composite, personal + room), found pool, embeddings, segmentation, zones, timing and keep-going prompt, the animated maps, the RankNet (analysis and on the site), the live projection `/room` (section O), this report |
 | Lia | Final report and presentation |
 
 ## B. Platform
@@ -195,6 +229,15 @@ Sessions store the settings they ran with, so sessions from before and after the
 | Results page | QR code beside the results | a large "See the room, live" button on top; the QR code at the bottom | more width for the pictures |
 | Simulated visitors | one kind of visitor; text read 2× longer | six kinds; text about a third of what is shown, read as long as pictures, as in the real sessions | the room's composite was mostly text |
 
+**Changed on 15 December**
+
+| What | Before | Now | Why |
+|---|---|---|---|
+| Reshuffle | images entered each ring in order of angle, so the map seemed to rotate | each ring is filled in a seeded random order, and images start moving at random moments | the reshuffle read as a spin, not a shuffle |
+| `/cloud` | an explorable map | a studio: posters, RankNet and CLIP swaps, attention sculptures, STL export (Annie, section N) | something to make and take home |
+| Results page | composite and most | a **Build your own →** link beside the composite opens the studio with the visitor's kept images, and RankNet suggestions trained on what they kept and let go | joins the results to the studio |
+| Showing the piece | `/all` on a second screen | `/room`, a live projection fed by the visitor's window (section O) | the room can watch someone look |
+
 ## J. The map, reshuffled: results as an animation
 
 The CLIP map (section D) is now part of what everyone sees. At the end of a session the results open with an animation that loops:
@@ -341,6 +384,7 @@ Categories are coarse: "news" holds a fire on page one and a basketball score. T
 
 For each kind with at least 15 appearances, Figure 30 shows the share kept, with a 95 % interval from resampling whole sessions (looks within one session are not independent).
 
+
 ![](figures/30_within_category.png)
 
 *Figure 30. Within each category, the share of appearances kept, by kind (all 24 sessions). The dashed line is the whole category; the number after each kind is how often it appeared. p is a χ² test of whether the kinds differ.*
@@ -353,3 +397,70 @@ For each kind with at least 15 appearances, Figure 30 shows the share kept, with
 **On the site.** The written readings now name the kinds. For a visitor: "Within each kind of image, what held you: in modern art, expressionism (3 of the 5 you kept) …". For the room: "Within each category, what catches attention most: modern art, minimalism (42 % kept, against 20 % for all modern art) …". Both are updated live, with the same 15-appearance minimum for the room. On `/all`, after the survival and attention-index bars, a bar chart **What we focus on within each category** shows the top five kinds in each category by share kept, next to the category's own rate, from every session in the room.
 
 **Limits.** 24 pilot sessions are not enough to rank kinds with confidence; only the modern-art result passes a test, and that test treats every look as independent. The same analysis reruns on each new `/admin` export.
+
+## N. From attention to making: the studio on `/cloud` (Annie)
+
+The grid is passive: a visitor only decides what to look at. The studio gives them something to make from what they looked at, and something to take home. In Annie's words, it gives people "more agency in transforming their attention data into something personal and creative". It starts from the CLIP map on `/cloud`, where a visitor picks up to 12 images, or from a visitor's results through **Build your own →**, which opens it with the images they kept.
+
+
+![](figures/34_cloud_poster.png)
+
+*Figure 34. The poster studio on `/cloud`, started from RankNet picks: layers on the left, the poster in the middle, the selected layer's tools on the right.*
+
+**01 Creative canvas.** Select images from the cloud, then crop, recolour, adjust transparency, resize and compose a collage on a 2,000 × 2,500 px poster. Each layer can be masked (rectangle or ellipse), blended (multiply, screen, overlay), moved to the front or back and undone; the paper colour can be changed, and the poster saved as a PNG.
+
+**02 RankNet and CLIP.** Any layer can be replaced from three lists: **CLIP · Similar** (the images closest to it), **CLIP · Unexpected** (images far from it, for contrast) and **RankNet · Your picks** (found images ranked by a RankNet trained in the browser on the visitor's session). Started from **Build your own**, the RankNet is trained on what the visitor kept against what they let go, and its picks come from the found pool, which they never saw.
+
+**03 Attention sculpture.** A selection becomes a 3D composition (three.js) whose colours, materials and forms come from the images themselves. There are two directions:
+
+- **Cubist collage.** Each image becomes a piece (a cut-out, a folded fan or a loop) set in space and linked by wires. The visitor can trace their own outline on the source image to cut a piece; its material is sampled from the pixels inside that outline, or chosen (silver, porcelain, copper, obsidian, or the original image).
+- **Architecture.** Long straight edges found in the images (a weighted Hough transform that ignores scattered texture) guide the columns, levels and braces of a structure, with a choice of support (atelier, steel, concrete, solid colour).
+
+Pieces can be edited one at a time, replaced from RankNet picks, moved in relation to each other, and exported: the view as a PNG, and, in the cubist-collage direction, a selected piece as a **watertight STL** for 3D printing (each section is a closed surface around one axis, so the mesh has no holes; tests in `src/sculpture.test.js`).
+
+
+![](figures/35_cloud_sculpture.png)
+
+*Figure 35. An attention sculpture in the cubist-collage direction, built from the same picks. Every surface is cut from a found image.*
+
+![](figures/36_cloud_architecture.png)
+
+*Figure 36. The same picks in the architecture direction: edges in the images set the columns, levels and braces; the forms and their glaze are sampled from the images. Preview and PNG only.*
+
+**Why it matters for the brief.** The studio is the most direct answer to "select and assemble new forms out of existing components": CLIP and a RankNet select, the visitor assembles, and nothing is generated. It also moves the piece from images to objects, which the brief names (sculpture, building).
+
+**Limits.** The swap lists can show the same image twice. Sculpture edits reset when the visitor leaves the view, and STL export is one piece at a time; disconnected parts, scale and supports need checking before printing.
+
+## O. The room, live: a projection after Ikeda
+
+`/room` is made to be projected while someone uses the piece. It runs in a second window of the same browser as the grid. The grid sends what happens to every tile to it as it happens (a `BroadcastChannel`, so nothing goes through a server), and every 5 seconds it reads all other sessions from the database's public view (`v_most_exposures`, no names). If the database cannot be reached, it carries on with the visitor in front of it. It writes nothing, and nothing it does can affect the grid.
+
+
+![](figures/31_room_live_map.png)
+
+*Figure 31. `/room` during a session (colour version). Centre: every grid image at its place on the CLIP map, by cluster; brightness is how much the room has looked at it, size how long. Right: "The forgotten", every session's lost images, newest first, each with a four-character session code. Bottom left: the visitor's grid, live, with a line to where the image they are looking at sits on the map. Bottom: the room's numbers, with ticks for this visitor. A statement fills the screen at regular intervals.*
+
+**Live.** While a visitor looks, their tiles flash on the map, sound a tone per category, and break into noise when they are lost. Press **W** (warp) and the map slowly pulls what the room looks at towards the centre and pushes the never-looked-at out.
+
+**Statements.** In the manner of Jenny Holzer's *Truisms*, short statements fill the screen, made only from fixed templates and live numbers, with no generated text. They alternate between YOU and THE ROOM, and say what kind of image we look at or ignore within each category, for example: `WE LOOK AT NEWS ABOUT DISASTER 2.1× LONGER THAN AT OTHER NEWS.`, `WE IGNORE ADS FOR TRAVEL: 78% LEFT WITHOUT A GLANCE.`, `TOGETHER, WE HAVE FORGOTTEN 2,962 IMAGES.`
+
+**After a session** the projection goes on by itself:
+
+1. the end statements (`YOU KEPT 12. YOU LOST 40.`, then the room's);
+2. **the visitor's animation, full screen**: all 1,000 images reshuffled around what they kept, their most, then cut into their composite (section J);
+3. **their results for 20 seconds**: totals, attention index against the room, their most, their composite, the room's composite, and what they **kept** beside what they **lost** (Figure 32);
+4. **the room's animation**: the room's map and composite side by side, session by session, with statements over them. Underneath, bar graphs move on with each session shown: survival and attention index per category, and each category's five best-kept kinds (Figure 33). It runs until the next visitor starts.
+
+
+![](figures/32_room_results.png)
+
+*Figure 32. The visitor's results on `/room`: kept (solid) beside lost (dimmed, dashed).*
+
+
+![](figures/33_room_loop_bars.png)
+
+*Figure 33. The room's animation, with the bar graphs for the sessions shown so far.*
+
+**Black and white, or colour.** The page is black and white throughout, closer to Ikeda. With `?color=1` the text and frame stay black and white, but the images and composites keep their colours. Keys for whoever runs the room are listed small at the bottom right (full screen, mute, images, warp, statements, reset, results, room animation).
+
+**Limits.** Other laptops' sessions appear only once the database migration that creates the public view has been run in production; until then the room shows the visitor in the same browser and the simulated sessions. The visitor's window must stay full width so the grid keeps its layout. Simulated sessions are mixed in unless `?demo=0`.

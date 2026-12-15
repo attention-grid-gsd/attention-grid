@@ -20,6 +20,7 @@ missing = re.findall(r"^[A-Z_]{8,}$", md, re.M)
 if missing:
     print("warning: unfilled placeholders:", missing, file=sys.stderr)
 # Figures at the full text width
+md = md.replace("<!-- pagebreak -->", "")
 md = re.sub(r"!\[([^\]]*)\]\(([^)]+\.png)\)(?!\{)", r"![\1](\2){width=6.5in}", md)
 
 out = HERE / "REPORT.docx"
